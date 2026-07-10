@@ -8,11 +8,7 @@ import type {
 import { createSignal } from "solid-js";
 import { PLUGIN_ID } from "@/lib/core/constants";
 import { createTuiLogger } from "@/lib/core/logger";
-import {
-  HomeBottomView,
-  BudgetMeterView,
-  SessionPromptAugmentedView,
-} from "@/tui/index.js";
+import { BudgetMeterView } from "@/tui/index.js";
 import { setSessionOverrideProvider } from "@/cache";
 import { PROVIDERS, createTuiRegistry } from "@/providers";
 

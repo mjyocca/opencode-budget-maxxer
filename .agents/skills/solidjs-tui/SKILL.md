@@ -626,6 +626,79 @@ function Tooltip(props: { x: number; y: number; content: () => string }) {
 }
 ```
 
+### Example: Augmented Prompt
+
+This pattern shows how to wrap `api.ui.Prompt` with additional UI (e.g., status info) beneath it while preserving all prompt functionality.
+
+```tsx
+import type { TuiPluginApi } from "@opencode-ai/plugin/tui";
+
+export function AugmentedPromptView(props: {
+  api: TuiPluginApi;
+  sessionID: string;
+  visible?: boolean;
+  disabled?: boolean;
+  onSubmit?: () => void;
+  ref?: (ref: any) => void;
+}) {
+  return (
+    <box gap={0}>
+      {/* Render the original Prompt — all props including ref MUST be forwarded */}
+      <props.api.ui.Prompt
+        sessionID={props.sessionID}
+        visible={props.visible}
+        disabled={props.disabled}
+        onSubmit={props.onSubmit}
+        ref={props.ref}
+      />
+      {/* Additional UI beneath the prompt */}
+      <box flexDirection="row" justifyContent="flex-end">
+        <text fg={props.api.theme.current.textMuted} wrapMode="none">
+          {`Session: ${props.sessionID.slice(0, 8)}... | Plugin active`}
+        </text>
+      </box>
+    </box>
+  );
+}
+```
+
+### Example: Custom Prompt Replacement
+
+This pattern shows how to completely replace the prompt with custom input handling. This is an advanced pattern — most plugins should use the augmented approach above.
+
+**Warning:** This example is a non-functional placeholder. A real implementation needs actual input handling, keyboard event handlers, and focus management.
+
+```tsx
+import type { TuiPluginApi } from "@opencode-ai/plugin/tui";
+
+export function CustomPromptView(props: {
+  api: TuiPluginApi;
+  sessionID: string;
+  visible?: boolean;
+  disabled?: boolean;
+  onSubmit?: () => void;
+}) {
+  const theme = () => props.api.theme.current;
+
+  return (
+    <box gap={0} padding={1}>
+      <text fg={theme().textMuted} wrapMode="none">
+        Custom Prompt for session {props.sessionID.slice(0, 8)}...
+      </text>
+      <text fg={theme().text}>
+        [Placeholder — implement actual input handling here]
+      </text>
+      {/* Real implementation would include: */}
+      {/* - api.ui.Input or custom input component */}
+      {/* - Keyboard event handlers (Enter to submit, Esc to cancel) */}
+      {/* - Input validation and error handling */}
+      {/* - Integration with props.onSubmit callback */}
+      {/* - Focus management and accessibility */}
+    </box>
+  );
+}
+```
+
 ### Children Pattern
 
 Use `children()` to receive and manipulate child content:
