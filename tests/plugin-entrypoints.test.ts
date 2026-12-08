@@ -15,13 +15,22 @@ describe("V2 entrypoints", () => {
     expect(server.setup).toBeTypeOf("function");
   });
 
-  it("registers the official sidebar slot and returns its cleanup", () => {
+  it("registers the official sidebar slot and returns its cleanup", async () => {
     const cleanup = vi.fn();
     const slot = vi.fn(() => cleanup);
+    const setOverride = vi.fn().mockResolvedValue({ revision: 2, override: "opencode-go" });
+    const layer = vi.fn();
+    const showToast = vi.fn();
     const context = {
-      client: { rpc: vi.fn(() => ({ setOverride: vi.fn() })) },
-      keymap: { layer: vi.fn() },
-      ui: { slot },
+      client: { rpc: vi.fn(() => ({ setOverride })) },
+      keymap: { layer },
+      ui: {
+        slot,
+        router: { current: () => ({ type: "session", sessionID: "session-1" }) },
+        toast: { show: showToast },
+      },
+      data: { location: { default: () => ({ directory: "/test" }) } },
+      location: { directory: "/test" },
     } as unknown as Tui.Context;
 
     expect(tui.id).toBe(PLUGIN_ID);
@@ -31,6 +40,15 @@ describe("V2 entrypoints", () => {
       append: "sidebar.content",
       render: expect.any(Function),
     });
+    const definition = layer.mock.calls[0]![0]();
+    await definition.commands[0]!.run("opencode-go");
+    expect(setOverride).toHaveBeenCalledWith(
+      { sessionID: "session-1", providerID: "opencode-go" },
+      { location: { directory: "/test" } },
+    );
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      message: "Budget Maxxer is showing OpenCode Go.",
+    }));
   });
 
   it("exports the shared contract with defined methods and events", () => {
@@ -119,4 +137,5 @@ describe("V2 entrypoints", () => {
       await view.dispose();
     }
   });
+
 });

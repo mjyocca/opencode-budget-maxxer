@@ -145,6 +145,15 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     }
   }
 
+  /**
+   * Visible state for change detection. `updatedAt` is deliberately excluded:
+   * refreshing it on an identical poll must not broadcast an invalidation and
+   * force every client to re-render.
+   */
+  function visibleState(state: ProviderRuntime) {
+    return JSON.stringify([state.status, state.error, state.data]);
+  }
+
   function persistOverrides(): Promise<void> {
     const snapshot = { ...overrides };
     writeQueue = writeQueue
@@ -198,10 +207,6 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
           }
           return;
         }
-        if (state.status === "unconfigured" || !state.data) {
-          state.status = "loading";
-          changed();
-        }
         const controller = new AbortController();
         state.controller = controller;
         const opts: FetchOptions = { timeoutMs: fetchTimeoutMs, signal: controller.signal };
@@ -210,6 +215,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
           : await fetchers["opencode-go"](credential, opts);
         state.controller = null;
         if (disposed) return;
+        const before = visibleState(state);
         if (result.attempted && result.data) {
           state.data = result.data;
           state.updatedAt = now();
@@ -224,14 +230,15 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
           state.status = "unconfigured";
           state.error = null;
         }
-        changed();
+        if (visibleState(state) !== before) changed();
       } catch (err) {
         state.controller = null;
         if (disposed) return;
+        const before = visibleState(state);
         state.status = "error";
         state.error = sanitizeError(err instanceof Error ? err.message : String(err));
         state.failures += 1;
-        changed();
+        if (visibleState(state) !== before) changed();
       } finally {
         state.inflight = null;
         schedule(id);

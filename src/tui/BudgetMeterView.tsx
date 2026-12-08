@@ -18,8 +18,12 @@ import {
 
 const REFRESH_INTERVAL_MS = 15_000;
 const ZEN_BUDGET_REFRESH_INTERVAL_MS = 60_000;
+const ZEN_REFRESH_DEBOUNCE_MS = 5_000;
 
-export function BudgetMeterView(props: { sessionID: string }) {
+export function BudgetMeterView(props: {
+  sessionID: string;
+  overrideRevision?: Accessor<number>;
+}) {
   const context = usePlugin();
   const [snapshot, setSnapshot] = createSignal<BudgetSnapshot | null>(null);
   const [error, setError] = createSignal<string | null>(null);
@@ -51,44 +55,70 @@ export function BudgetMeterView(props: { sessionID: string }) {
     });
   });
 
+  // A session change is the only time the view blanks; background refreshes
+  // replace the snapshot in place so the sidebar does not flash per poll.
   createRenderEffect(() => {
     const sessionID = props.sessionID;
-    refreshTick();
     latestRevision = -1;
     setSnapshot(null);
     setError(null);
 
+    let disposed = false;
+    let controller: AbortController | null = null;
     let inFlight = false;
-    const controller = new AbortController();
+    let queued = false;
+    let initial = true;
 
     const load = async () => {
-      if (inFlight) return;
+      if (disposed || inFlight) {
+        queued = true;
+        return;
+      }
       inFlight = true;
+      const active = new AbortController();
+      controller = active;
       try {
         const result = await rpc.getSnapshot(
           { sessionID },
-          { location, signal: controller.signal },
+          { location, signal: active.signal },
         ) as BudgetSnapshot;
-        if (!controller.signal.aborted &&
+        if (!disposed && !active.signal.aborted &&
           result.sessionID === sessionID &&
-          result.revision >= latestRevision) {
+          result.revision > latestRevision) {
           latestRevision = result.revision;
           setSnapshot(result);
           setError(null);
         }
       } catch (reason) {
-        if (!controller.signal.aborted) {
+        if (!disposed && !active.signal.aborted) {
           setError(reason instanceof Error ? reason.message : String(reason));
         }
       } finally {
         inFlight = false;
+        if (!disposed && queued) {
+          queued = false;
+          void load();
+        }
       }
     };
 
     void load();
+
+    // Later invalidations reload without clearing: stale data stays visible.
+    createRenderEffect(() => {
+      refreshTick();
+      props.overrideRevision?.();
+      if (initial) {
+        initial = false;
+        return;
+      }
+      void load();
+    });
+
     const timer = setInterval(() => void load(), REFRESH_INTERVAL_MS);
     onCleanup(() => {
-      controller.abort();
+      disposed = true;
+      controller?.abort();
       clearInterval(timer);
     });
   });
@@ -113,13 +143,13 @@ export function BudgetMeterView(props: { sessionID: string }) {
       <text attributes={TextAttributes.BOLD} fg={context.theme.text.base}>
         Budget Maxxer
       </text>
-      <Show when={error()} fallback={<text></text>}>
+      <Show when={error() && !snapshot()} fallback={<box height={0}></box>}>
         <text fg={context.theme.text.feedback.error.base}>{`Quota request failed: ${error()}`}</text>
       </Show>
-      <Show when={!error() && !snapshot()} fallback={<text></text>}>
+      <Show when={!snapshot() && !error()} fallback={<box height={0}></box>}>
         <text fg={context.theme.text.muted}>Loading quota data…</text>
       </Show>
-      <Show when={snapshot() && !error()} fallback={<text></text>}>
+      <Show when={snapshot()} fallback={<box height={0}></box>}>
         <Show
           when={selectedProviderID()}
           fallback={<text fg={context.theme.text.muted}>Select a supported model or use /budget:show.</text>}
@@ -173,19 +203,30 @@ function ZenBudgetView() {
   const [error, setError] = createSignal<string | null>(null);
   const [refreshTick, setRefreshTick] = createSignal(0);
   const [connectionTick, setConnectionTick] = createSignal(0);
+  let lastBudgetsJson = "";
 
   createRenderEffect(() => {
     connectionTick();
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    // Usage events stream in rapidly; coalesce them into one trailing refresh.
+    const scheduleRefresh = () => {
+      if (debounce) return;
+      debounce = setTimeout(() => {
+        debounce = null;
+        setRefreshTick(value => value + 1);
+      }, ZEN_REFRESH_DEBOUNCE_MS);
+    };
     const unsubscribeConnected = context.data.on("server.connected", () => {
       setConnectionTick(value => value + 1);
       setRefreshTick(value => value + 1);
     });
     const unsubscribeUsage = context.data.on("session.usage.updated", event => {
       if (!event.location || event.location.directory === location.directory) {
-        setRefreshTick(value => value + 1);
+        scheduleRefresh();
       }
     });
     onCleanup(() => {
+      if (debounce) clearTimeout(debounce);
       unsubscribeConnected();
       unsubscribeUsage();
     });
@@ -194,60 +235,85 @@ function ZenBudgetView() {
   createRenderEffect(() => {
     connectionTick();
     refreshTick();
+    let disposed = false;
+    let controller: AbortController | null = null;
     let inFlight = false;
-    const controller = new AbortController();
+    let queued = false;
 
     const load = async () => {
-      if (inFlight) return;
+      if (disposed) return;
+      if (inFlight) {
+        queued = true;
+        return;
+      }
       inFlight = true;
+      const active = new AbortController();
+      controller = active;
       try {
         const response = await context.client.experimental.usage.limits(
           { location },
-          { signal: controller.signal },
+          { signal: active.signal },
         );
-        if (controller.signal.aborted) return;
+        if (disposed || active.signal.aborted) return;
         const info = response.data;
         setAccountAvailable(info !== null);
-        setBudgets(
-          (info?.budgets ?? []).map(budget => ({
+        const seen = new Set<string>();
+        const next: ZenBudgetSummary[] = [];
+        for (const budget of info?.budgets ?? []) {
+          if (seen.has(budget.id)) continue;
+          seen.add(budget.id);
+          next.push({
+            id: budget.id,
             limit: budget.limit,
             spent: budget.spent,
+            scope: budget.scope,
+            per: budget.per,
             coverage: budget.coverage,
-            picked: budget.picked,
+            shared: budget.shared,
             resetsAt: budget.resetsAt,
-          })),
-        );
+          });
+        }
+        const nextJson = JSON.stringify(next);
+        if (nextJson !== lastBudgetsJson) {
+          lastBudgetsJson = nextJson;
+          setBudgets(next);
+        }
         setError(null);
         setLoaded(true);
       } catch (reason) {
-        if (!controller.signal.aborted) {
+        if (!disposed && !active.signal.aborted) {
           setError(reason instanceof Error ? reason.message : String(reason));
           setLoaded(true);
         }
       } finally {
         inFlight = false;
+        if (!disposed && queued) {
+          queued = false;
+          void load();
+        }
       }
     };
 
     void load();
     const timer = setInterval(() => void load(), ZEN_BUDGET_REFRESH_INTERVAL_MS);
     onCleanup(() => {
-      controller.abort();
+      disposed = true;
+      controller?.abort();
       clearInterval(timer);
     });
   });
 
   return (
     <box flexDirection="column">
-      <Show when={error()} fallback={<text></text>}>
+      <Show when={error()} fallback={<box height={0}></box>}>
         <text fg={context.theme.text.feedback.error.base}>
           {`Could not load OpenCode budgets: ${error()}`}
         </text>
       </Show>
-      <Show when={!loaded() && !error()} fallback={<text></text>}>
+      <Show when={!loaded() && !error()} fallback={<box height={0}></box>}>
         <text fg={context.theme.text.muted}>Loading OpenCode budgets…</text>
       </Show>
-      <Show when={loaded() && !error()} fallback={<text></text>}>
+      <Show when={loaded() && !error()} fallback={<box height={0}></box>}>
         <Show
           when={accountAvailable() && budgets().length > 0}
           fallback={

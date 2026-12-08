@@ -43,7 +43,7 @@ export function renderGoQuota(data: GoRateLimit, theme: Theme) {
     label: string,
     value: { usagePercent: number; resetInSec: number; limited: boolean } | null,
   ) => (
-    <Show when={value} keyed fallback={<text></text>}>
+    <Show when={value} keyed fallback={<box height={0}></box>}>
       {(w: { usagePercent: number; resetInSec: number; limited: boolean }) => (
         <>
           <text attributes={TextAttributes.BOLD} fg={theme.text.base}>
@@ -71,28 +71,52 @@ export function renderGoQuota(data: GoRateLimit, theme: Theme) {
 }
 
 export interface ZenBudgetSummary {
+  id: string;
   limit: number;
   spent: number;
+  /** `each` limits every member separately; `combined` pools everyone's spend. */
+  scope: "each" | "combined";
+  /** `set` counts spend across the budget's models; `model` limits each model. */
+  per: "set" | "model";
   coverage: "all" | "models";
-  picked: boolean;
+  /** True when everyone in the workspace pools spend against this budget. */
+  shared: boolean;
   resetsAt: number;
 }
 
+function budgetLabel(budget: ZenBudgetSummary): string {
+  if (budget.per === "model") return "Per-model";
+  if (budget.scope === "combined") return "Combined";
+  return "Individual";
+}
+
 export function renderZenBudgets(budgets: ZenBudgetSummary[], theme: Theme) {
+  const visible = budgets.slice(0, 3);
+  const totals = new Map<string, number>();
+  for (const budget of visible) {
+    const base = budgetLabel(budget);
+    totals.set(base, (totals.get(base) ?? 0) + 1);
+  }
+  const ordinals = new Map<string, number>();
+
   return (
     <box flexDirection="column">
       <text attributes={TextAttributes.DIM} fg={theme.text.muted}>OpenCode Budgets</text>
-      <For each={budgets.slice(0, 3)}>
-        {(budget, index) => {
+      <For each={visible}>
+        {(budget) => {
           const percent = () => budget.limit > 0
             ? Math.round((budget.spent / budget.limit) * 100)
             : 0;
           const resetInSec = Math.max(0, Math.ceil((budget.resetsAt - Date.now()) / 1000));
-          const label = budget.picked ? "Picked" : `Budget ${index() + 1}`;
+          const base = budgetLabel(budget);
+          const label = totals.get(base)! > 1
+            ? `${base} ${(ordinals.get(base) ?? 0) + 1}`
+            : base;
+          ordinals.set(base, (ordinals.get(base) ?? 0) + 1);
           return (
             <>
               <text attributes={TextAttributes.BOLD} fg={theme.text.base}>
-                {"\n"}{label} {budget.coverage === "models" ? "(models)" : "(all usage)"}
+                {"\n"}{label}{budget.shared ? " · shared" : ""} {budget.coverage === "models" ? "(models)" : "(all usage)"}
               </text>
               <text fg={theme.text.base}>
                 ${budget.spent.toFixed(2)} / ${budget.limit.toFixed(2)}
@@ -106,7 +130,7 @@ export function renderZenBudgets(budgets: ZenBudgetSummary[], theme: Theme) {
           );
         }}
       </For>
-      <Show when={budgets.length > 3} fallback={<text></text>}>
+      <Show when={budgets.length > 3} fallback={<box height={0}></box>}>
         <text fg={theme.text.muted}>{`+${budgets.length - 3} more budgets`}</text>
       </Show>
     </box>
@@ -122,7 +146,7 @@ export function renderCopilotQuota(data: CopilotUsage, theme: Theme) {
   return (
     <box flexDirection="column">
       <text attributes={TextAttributes.DIM} fg={theme.text.muted}>GitHub Copilot</text>
-      <Show when={!data.unlimited && data.premiumInteractions} keyed fallback={<text></text>}>
+      <Show when={!data.unlimited && data.premiumInteractions} keyed fallback={<box height={0}></box>}>
         {(premium: NonNullable<CopilotUsage["premiumInteractions"]>) => (
           <>
             <text attributes={TextAttributes.BOLD} fg={theme.text.base}>
@@ -139,7 +163,7 @@ export function renderCopilotQuota(data: CopilotUsage, theme: Theme) {
           </>
         )}
       </Show>
-      <Show when={data.unlimited} fallback={<text></text>}>
+      <Show when={data.unlimited} fallback={<box height={0}></box>}>
         <text fg={theme.text.feedback.success.base}>{"\n"} Unlimited</text>
       </Show>
     </box>

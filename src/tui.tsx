@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 
 import { Plugin } from "@opencode/plugin/tui";
+import { createSignal } from "solid-js";
 import { PLUGIN_ID } from "./lib/core/constants.ts";
 import { parseProviderArgument, PROVIDER_IDS, PROVIDER_LABELS } from "./lib/core/providers.ts";
 import { BudgetRpc } from "./rpc.ts";
@@ -10,6 +11,7 @@ export default Plugin.define({
   id: PLUGIN_ID,
   setup(context) {
     const rpc = context.client.rpc(BudgetRpc);
+    const [overrideRevision, setOverrideRevision] = createSignal(0);
     context.keymap.layer(() => ({
       mode: "global",
       commands: [{
@@ -60,6 +62,10 @@ export default Plugin.define({
               { sessionID, providerID: selected === "auto" ? null : selected },
               { location: context.location ?? context.data.location.default() },
             );
+            // Events are best-effort invalidations. Also refresh this TUI
+            // directly so the command updates its sidebar even if an event is
+            // missed during subscription/reconnection.
+            setOverrideRevision(value => value + 1);
             context.ui.toast.show({
               message: selected === "auto"
                 ? "Budget Maxxer is following the selected model."
@@ -79,7 +85,12 @@ export default Plugin.define({
     }));
     return context.ui.slot({
       append: "sidebar.content",
-      render: input => <BudgetMeterView sessionID={input.sessionID} />,
+      render: input => (
+        <BudgetMeterView
+          sessionID={input.sessionID}
+          overrideRevision={overrideRevision}
+        />
+      ),
     });
   },
 });
