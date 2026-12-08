@@ -1,295 +1,123 @@
 ---
 name: opencode-agents
-description: Reference for opencode agents — built-in agents, custom agent config, permissions, subagents, and agent creation. Use when configuring or creating agents.
+description: Configure OpenCode V2 agents, ordered permissions, and subagent access. Use when creating or editing agent definitions; not for unrelated plugin implementation tasks.
 ---
 
-# OpenCode Agents Reference
+# V2 Agent Configuration
 
-Agents are specialized AI assistants configured for specific tasks and workflows. For full architecture context, see `docs/instructions/opencode-plugin-architecture.md`.
+Fetch the [official agents guide](https://opencode.ai/docs/agents) before changing
+definitions. For V1 input, also read the
+[migration guide](https://opencode.ai/docs/migrate-v1#agent-files).
+Do not change agent access or launch subagents merely because this skill describes
+those capabilities.
 
+## Files and Fields
+
+Use `.opencode/agents/<id>.md` for project agents or
+`~/.config/opencode/agents/<id>.md` globally. A nested path contributes to the ID.
+Optional frontmatter `name` can override that ID; otherwise keep the path-derived
+ID and use the same key in any JSON configuration.
+
+Illustrative project agent:
+
+```markdown
+---
+description: Reviews changes without modifying files
+mode: subagent
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "*"
+    effect: deny
 ---
 
-## Agent Types
+Review the supplied changes. Report findings with file and line references.
+```
 
-### Primary Agents
+The Markdown body is the system prompt. In `opencode.json(c)`, define agents
+under `agents` and use `system` for the prompt:
 
-Main assistants you interact with directly. Cycle through them with **Tab** key (or configured `switch_agent` keybind).
-
-### Subagents
-
-Specialized assistants that primary agents can invoke for specific tasks. Also invocable manually via **@mention**.
-
----
-
-## Built-in Agents
-
-### Primary Agents
-
-| Agent | Tools | Purpose |
-|-------|-------|---------|
-| `build` | All enabled | Default development agent — full tool access |
-| `plan` | Restricted | Planning and analysis — file edits and bash set to `ask` |
-
-### Subagents
-
-| Agent | Tools | Purpose |
-|-------|-------|---------|
-| `general` | Full (except todo) | General-purpose research and multi-step tasks |
-| `explore` | Read-only | Fast codebase exploration |
-| `scout` | Read-only | External docs and dependency research |
-
-### System Agents (Hidden)
-
-| Agent | Purpose |
-|-------|---------|
-| `compaction` | Compacts long context into summaries |
-| `title` | Generates short session titles |
-| `summary` | Creates session summaries |
-
----
-
-## Agent Configuration
-
-### JSON Config (`opencode.json`)
-
-```json
+```jsonc
 {
-  "agent": {
-    "code-reviewer": {
-      "description": "Reviews code for best practices and potential issues",
+  "$schema": "https://opencode.ai/config.json",
+  "agents": {
+    "reviewer": {
+      "description": "Reviews changes",
       "mode": "subagent",
-      "model": "anthropic/claude-sonnet-4-20250514",
-      "temperature": 0.1,
-      "prompt": "You are a code reviewer. Focus on security, performance, and maintainability.",
-      "permission": {
-        "edit": "deny",
-        "bash": "ask"
-      }
-    }
-  }
+      "system": "Report actionable findings without editing files.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+      ],
+    },
+  },
 }
 ```
 
-### Markdown Config (File-based)
+Choose a model only when required. Model strings use `provider/model#variant`
+when a variant is selected. Do not invent model availability or carry forward
+old model IDs from templates.
 
-Place in `~/.config/opencode/agents/` or `.opencode/agents/`:
+## Modes and Built-ins
 
-```markdown
----
-name: code-reviewer
-description: Reviews code for quality and best practices
-mode: subagent
-model: anthropic/claude-sonnet-4-20250514
-temperature: 0.1
-permission:
-  edit: deny
-  bash:
-    "*": ask
-    "git diff": allow
-    "git log*": allow
-    "grep *": allow
----
+`primary` runs as the main agent and is the default for a new custom agent;
+`subagent` runs in a child session; `all` supports either role.
 
-You are in code review mode. Focus on:
-- Code quality and best practices
-- Potential bugs and edge cases
-- Performance implications
-- Security considerations
-```
+The documented visible built-ins are `build`, `plan`, `general`, and `explore`.
+V2 has no built-in `scout`. Check actual configured agents before making
+assumptions about availability or tool access.
 
-The filename becomes the agent name (`code-reviewer.md` → `code-reviewer`).
+Subagents run in fresh background sessions. The parent receives reports when
+they go idle; do not describe them as blocking tool calls. The parent's
+`subagent` permission controls launch access; children use their own permissions.
+Repository/session instructions still determine whether delegation is authorized.
 
----
+## Permissions
 
-## Agent Options
+Use ordered rules under `permissions`:
 
-| Option | Type | Required | Default | Description |
-|--------|------|----------|---------|-------------|
-| `description` | string | Yes | — | What the agent does and when to use it |
-| `mode` | string | No | `"all"` | `"primary"`, `"subagent"`, or `"all"` |
-| `model` | string | No | Global config (primary) / invoking agent's model (subagent) | Model override |
-| `temperature` | number | No | Model default (0 for most, 0.55 for Qwen) | Randomness control (0.0-1.0) |
-| `top_p` | number | No | — | Alternative to temperature for diversity control |
-| `steps` | number | No | Unlimited | Max agentic iterations before forced text response |
-| `prompt` | string | No | — | System prompt file path (`{file:./prompts/agent.txt}`) |
-| `permission` | object | No | — | Tool permissions (allow/deny/ask) |
-| `hidden` | boolean | No | `false` | Hide from @autocomplete (subagents only) |
-| `color` | string | No | — | Hex color or theme name (`primary`, `accent`, etc.) |
-| `disable` | boolean | No | `false` | Disable the agent |
-
-### Temperature Ranges
-
-- **0.0-0.2**: Focused, deterministic — code analysis, planning
-- **0.3-0.5**: Balanced — general development
-- **0.6-1.0**: Creative — brainstorming, exploration
-
----
-
-## Permission System
-
-### Values
-
-| Value | Behavior |
-|-------|----------|
-| `"allow"` | Tool runs without approval |
-| `"ask"` | User prompted for approval |
-| `"deny"` | Tool disabled |
-
-### Permission Keys
-
-| Key | Tools Gated |
-|-----|-------------|
-| `read` | `read` |
-| `edit` | `write`, `edit`, `apply_patch` |
-| `glob` | `glob` |
-| `grep` | `grep` |
-| `list` | `list` |
-| `bash` | `bash` |
-| `task` | `task` |
-| `external_directory` | Files outside project worktree |
-| `todowrite` | `todowrite`, `todoread` |
-| `webfetch` | `webfetch` |
-| `websearch` | `websearch` |
-| `lsp` | `lsp` |
-| `skill` | `skill` |
-| `question` | `question` |
-| `doom_loop` | Recovery prompts when stuck |
-
-### Glob Patterns
-
-`read`, `edit`, `glob`, `grep`, `list`, `bash`, `task`, `external_directory`, `lsp`, `skill` accept either a shorthand action or an object of glob/pattern → action:
-
-```json
+```jsonc
 {
-  "permission": {
-    "bash": {
-      "*": "ask",
-      "git status *": "allow",
-      "git *": "ask"
-    }
-  }
+  "$schema": "https://opencode.ai/config.json",
+  "agents": {
+    "reviewer": {
+      "permissions": [
+        { "action": "shell", "resource": "*", "effect": "ask" },
+        { "action": "shell", "resource": "git status", "effect": "allow" },
+      ],
+    },
+  },
 }
 ```
 
-**Last matching rule wins.** Put `*` first, specific rules after.
+The last matching rule wins. Use V2 actions such as `shell`, `subagent`, `edit`,
+and `skill`, not V1 `bash` or `task`. Resource interpretation depends on the
+action; do not assume shell strings expand like filesystem paths.
 
-### Task Permissions (Subagent Control)
+Changing permissions is a security/access change, not just a documentation edit.
+Preserve unrelated rules and ask before materially expanding access.
 
-Control which subagents an agent can invoke via the Task tool:
+## Other Options and Migration
 
-```json
-{
-  "agent": {
-    "orchestrator": {
-      "mode": "primary",
-      "permission": {
-        "task": {
-          "*": "deny",
-          "orchestrator-*": "allow",
-          "code-reviewer": "ask"
-        }
-      }
-    }
-  }
-}
-```
+- `disabled` removes an agent at that config stage; do not use V1 `disable`.
+- `hidden` controls visibility, not security.
+- `steps` is a positive model-step limit.
+- `default_agent` selects the fallback for sessions without a selected agent;
+  it does not replace an existing session's stored choice.
+- Configure generation settings on the model/provider variant. Do not retain
+  V1 agent-level `temperature`, `top_p`, `prompt`, `permission`, or `tools` in
+  new native V2 entries.
+- V2 currently preserves agent `request` overlays without sending them to model
+  requests; do not recommend that field as a working generation-settings path.
 
-When `deny`, the subagent is removed from the Task tool description entirely.
+V1 agent files can remain supported migration input. Convert an individual
+definition coherently rather than mixing native and legacy nested field shapes.
+Do not rewrite unrelated definitions merely to normalize their spelling.
 
-**Note:** Users can always invoke any subagent directly via `@` autocomplete, even if task permissions deny it.
+## Verification
 
----
-
-## Creating Agents
-
-### Interactive Command
-
-```bash
-opencode agent create
-```
-
-Steps:
-1. Choose save location (global or project)
-2. Enter description
-3. Generates prompt and identifier
-4. Select allowed permissions (unselected = denied)
-5. Creates markdown agent file
-
-### Manual Creation
-
-1. Create file in `~/.config/opencode/agents/my-agent.md` or `.opencode/agents/my-agent.md`
-2. Add frontmatter with required fields (`name`, `description`)
-3. Add system prompt in markdown body
-
----
-
-## Default Agent
-
-Set in `opencode.json`:
-
-```json
-{
-  "default_agent": "plan"
-}
-```
-
-Must be a primary agent (not subagent). Falls back to `"build"` with warning if invalid.
-
----
-
-## Usage
-
-### Switching Primary Agents
-
-- **Tab** key to cycle
-- Or configured `switch_agent` keybind
-
-### Invoking Subagents
-
-- **Automatically** by primary agents based on descriptions
-- **Manually** via `@mention`: `@general help me search for this function`
-
-### Session Navigation
-
-- **Leader+Down** — enter first child session from parent
-- **Right** — cycle to next child session
-- **Left** — cycle to previous child session
-- **Up** — return to parent session
-
----
-
-## Example Agents
-
-### Documentation Agent
-
-```markdown
----
-name: docs-writer
-description: Writes and maintains project documentation
-mode: subagent
-permission:
-  bash: deny
----
-
-You are a technical writer. Create clear, comprehensive documentation.
-Focus on clear explanations, proper structure, code examples, and user-friendly language.
-```
-
-### Security Auditor
-
-```markdown
----
-name: security-auditor
-description: Performs security audits and identifies vulnerabilities
-mode: subagent
-permission:
-  edit: deny
----
-
-You are a security expert. Focus on identifying potential security issues:
-- Input validation vulnerabilities
-- Authentication and authorization flaws
-- Data exposure risks
-- Dependency vulnerabilities
-- Configuration security issues
-```
+Check the chosen ID, discovery scope, schema/field shapes, and permission ordering.
+Validate against the target release and test selection/launch behavior only when
+authorized. Do not guess keyboard shortcuts; consult current CLI keybind docs
+when the task actually concerns navigation.

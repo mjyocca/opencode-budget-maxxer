@@ -1,407 +1,89 @@
 ---
 name: plugin-logging
-description: Logging patterns for opencode plugins — SDK structured logging, TUI SDK only (no stderr), debug modes, and filter commands. Use when implementing logging in server or TUI plugins.
+description: Add safe diagnostics to OpenCode V2 server and TUI plugins. Use when changing logging adapters, debug procedures, error visibility, or credential redaction; verify the target version's supported sink.
 ---
 
-# Plugin Logging Patterns
+# V2 Plugin Diagnostics
 
-Comprehensive guide to logging in OpenCode plugins. For full SDK reference, see `docs/instructions/sdk-reference.md`.
+Read the [official server guide](https://opencode.ai/docs/build/plugins/server)
+for plugin examples and [troubleshooting](https://opencode.ai/docs/troubleshooting)
+for service/log behavior. Check the target SDK before choosing a sink.
 
----
+The current `src/lib/core/logger.ts` is a V1 adapter and still needs migration.
+Do not mandate the old `client.app.log()` contract or hide an unavailable method
+behind optional chaining and call that successful logging.
 
-## Server Plugin Logging (SDK)
+## Server Diagnostics
 
-**Always use `client.app.log()` in server plugins:**
+The V2 server guide uses `console.log`/`console.error` in server plugin examples.
+This does not establish a universal SDK structured-logger API or the exact
+behavior of every sink in the target release.
 
-```ts
-import type { Plugin } from "@opencode-ai/plugin"
+Before implementing a shared logger:
 
-export const MyPlugin: Plugin = async ({ client, project, directory }) => {
-  // Initialize
-  await client.app.log({
-    body: {
-      service: "my-plugin",
-      level: "info",
-      message: "Plugin initialized",
-      extra: {
-        project,
-        directory,
-        configLoaded: true,
-      },
-    },
-  })
-  
-  return {
-    event: async ({ event }) => {
-      // Debug logging
-      await client.app.log({
-        body: {
-          service: "my-plugin",
-          level: "debug",
-          message: `Event: ${event.type}`,
-          extra: { sessionID: event.properties.sessionID },
-        },
-      })
-    },
-    
-    dispose: async () => {
-      await client.app.log({
-        body: {
-          service: "my-plugin",
-          level: "info",
-          message: "Plugin disposing",
-        },
-      })
-    },
-  }
-}
+1. Verify the supported sink and how output reaches the target build's logs.
+2. Keep the project's logger interface only if it still serves its consumers.
+3. Include stable plugin/provider identifiers, operation, status, and safe context.
+4. Handle debug filtering consistently with the target logging environment.
+5. Confirm logger failures cannot stop quota polling or prevent cleanup.
+
+Do not dump entire hook events, HTTP headers, credential objects, or upstream
+dashboard HTML. Expected failures should also update the quota status so a user
+does not need debug logs to understand stale or unavailable data.
+
+## TUI Diagnostics
+
+Do not write directly to stdout/stderr as an unverified fallback; it can corrupt
+the terminal UI. Do not assume the TUI exposes the old server log endpoint.
+
+For user-action feedback use the documented
+`context.ui.toast.show({ message, variant })`. It returns `void` in 2.4.4.
+For ongoing quota failures, prefer a bounded sidebar error/stale state rather
+than a toast on every failed poll.
+
+For developer diagnostics, verify a host-supported logging route for the target
+release before implementing it. If that remains unresolved, report it as an
+implementation gate rather than inventing an API or silently dropping messages.
+
+## Inspect Installed Logs
+
+The official troubleshooting guide identifies the installed-build log:
+
+```text
+~/.local/share/opencode/log/opencode.log
 ```
 
----
-
-## SDK Logger Signature
-
-```ts
-await client.app.log({
-  body: {
-    service: string          // Service/plugin name (required)
-    level: "debug" | "info" | "warn" | "error"  // Log level (required)
-    message: string          // Log message (required)
-    extra?: Record<string, unknown>  // Optional metadata
-  }
-})
-```
-
-**Returns:** `boolean`
-
----
-
-## SDK Logger Wrapper
-
-Create a reusable logger wrapper:
-
-```ts
-import type { Plugin, PluginInput } from "@opencode-ai/plugin"
-
-type Client = PluginInput["client"]
-type LogLevel = "info" | "warn" | "error" | "debug"
-type LogMetadata = Record<string, unknown>
-
-export interface Logger {
-  info: (msg: string, extra?: LogMetadata) => Promise<void>
-  warn: (msg: string, extra?: LogMetadata) => Promise<void>
-  error: (msg: string, extra?: LogMetadata) => Promise<void>
-  debug: (msg: string, extra?: LogMetadata) => Promise<void>
-}
-
-export function createSdkLogger(
-  client: Client,
-  pluginId: string,
-): Logger {
-  const DEBUG = process.env.OPENCODE_LOG_LEVEL == "DEBUG" ? true : false
-
-  const log = async (
-    level: LogLevel,
-    msg: string,
-    extra?: LogMetadata,
-  ): Promise<void> => {
-    // Filter debug logs unless OPENCODE_LOG_LEVEL=DEBUG
-    if (level === "debug" && !DEBUG) return
-
-    await client.app.log({
-      body: {
-        service: pluginId,
-        level,
-        message: msg,
-        extra: extra ?? {},
-      },
-    })
-  }
-
-  return {
-    info: (msg, extra) => log("info", msg, extra),
-    warn: (msg, extra) => log("warn", msg, extra),
-    error: (msg, extra) => log("error", msg, extra),
-    debug: (msg, extra) => log("debug", msg, extra),
-  }
-}
-
-// Usage:
-export const MyPlugin: Plugin = async ({ client }) => {
-  const log = createSdkLogger(client, "my-plugin")
-  
-  await log.info("Plugin initialized", { project, directory })
-  
-  return {
-    event: async ({ event }) => {
-      await log.debug(`Event: ${event.type}`, { sessionID: event.properties.sessionID })
-    },
-  }
-}
-```
-
----
-
-## TUI Plugin Logging (SDK Only — No stderr)
-
-**Use SDK logging exclusively in TUI plugins — no stderr fallback.**
-
-TUI plugins should use `api.client?.app?.log?.()` with optional chaining.
-Stderr output in TUI plugins pollutes the terminal UI, so there is no stderr fallback.
-
-```ts
-/** @jsxImportSource @opentui/solid */
-
-const tui: TuiPlugin = async (api: any, _options: any) => {
-  // SDK logging only — silently discards if client not available
-  await api.client?.app?.log?.({
-    body: {
-      service: "my-plugin-tui",
-      level: "info",
-      message: "TUI initialized",
-      extra: { someData: "value" },
-    },
-  })
-}
-```
-
-**TUI Logger Helper:**
-
-```ts
-import { createTuiLogger } from "../lib/core/logger"
-
-const tui: TuiPlugin = async (api: any, _options: any) => {
-  const log = createTuiLogger(api, "my-plugin-tui")
-
-  log.info("TUI initialized")
-
-  api.lifecycle.onDispose(() => {
-    log.info("TUI disposing")
-  })
-}
-```
-
-> **Why no stderr fallback?** Writing to `process.stderr` in a TUI plugin causes output to appear in the terminal UI, which is distracting and noisy. The SDK logger silently discards messages when the client is unavailable, which is the correct behavior for TUI plugins.
-
----
-
-## Debug Logging
-
-Debug logs are controlled by `OPENCODE_LOG_LEVEL=DEBUG`:
-
-```ts
-export function createSdkLogger(
-  client: Client,
-  pluginId: string,
-): Logger {
-  const DEBUG = process.env.OPENCODE_LOG_LEVEL == "DEBUG" ? true : false
-
-  const log = async (level: LogLevel, msg: string, extra?: LogMetadata) => {
-    // Filter debug logs unless OPENCODE_LOG_LEVEL=DEBUG
-    if (level === "debug" && !DEBUG) return
-
-    await client.app.log({
-      body: { service: pluginId, level, message: msg, extra: extra ?? {} },
-    })
-  }
-
-  return {
-    info: (msg, extra) => log("info", msg, extra),
-    warn: (msg, extra) => log("warn", msg, extra),
-    error: (msg, extra) => log("error", msg, extra),
-    debug: (msg, extra) => log("debug", msg, extra),
-  }
-}
-```
-
-**Enable debug mode:**
+Read/filter existing logs without changing service state:
 
 ```bash
-export OPENCODE_LOG_LEVEL=DEBUG
-opencode
+grep 'role=server' ~/.local/share/opencode/log/opencode.log
+grep 'opencode-budget-maxxer' ~/.local/share/opencode/log/opencode.log
 ```
 
-Or use the helper script:
+An empty result does not prove a plugin failed: verify the path, run ID, log
+level, and whether the plugin's selected sink includes that identifier.
 
-```bash
-pnpm run debug
-```
+When more detail is needed, use `OPENCODE_LOG_LEVEL=DEBUG` on the process actually
+being diagnosed. A separately running service does not inherit a newly opened
+TUI shell's environment. Do not recommend legacy `--log-level`/`--print-logs`
+flags without checking the target CLI.
 
----
+## Redaction and Failure Handling
 
-## Filter Logs
+- Never include API keys, dashboard cookies, authorization headers, full prompts,
+  file contents, or credential resolution output.
+- Log a safe credential source/status, not a token prefix or whole config.
+- Avoid unrestricted quota payload logging; account and organization details may
+  be sensitive even when no bearer token is present.
+- Catch expected async diagnostic failures without hiding operational failures.
+- Separate normal unavailable/unconfigured states from unexpected exceptions.
+- Keep repeated polling failures bounded through backoff or deduplication.
 
-```bash
-# Filter by service name
-opencode --log-level DEBUG --print-logs 2>&1 | grep "my-plugin"
+## Verification
 
-# Filter by level
-opencode --log-level DEBUG --print-logs 2>&1 | grep "ERROR:"
+Use synthetic secrets to test redaction. Verify both visible failure state and
+the actual diagnostic sink in an approved test environment. Report source review,
+static checks, and live sink verification separately.
 
-# Tail logs in real-time
-opencode --log-level DEBUG --print-logs 2>&1 | grep --line-buffered "my-plugin"
-```
-
----
-
-## Log Levels
-
-| Level | When to Use |
-|-------|-------------|
-| `debug` | Verbose logging for development (filtered by env var) |
-| `info` | Normal operation events (initialization, disposal, key actions) |
-| `warn` | Recoverable issues (missing config, fallback behavior) |
-| `error` | Errors that prevent normal operation |
-
----
-
-## Best Practices
-
-### 1. Use Structured Metadata
-
-```ts
-// Good: Structured metadata
-await log.info("Session created", {
-  sessionID: session.id,
-  modelID: session.modelID,
-  providerID: session.providerID,
-})
-
-// Bad: String concatenation
-await log.info(`Session created: ${session.id}, model: ${session.modelID}`)
-```
-
-### 2. Filter Debug Logs
-
-```ts
-const DEBUG = process.env.OPENCODE_LOG_LEVEL == "DEBUG"
-
-// Only log debug messages when enabled via OPENCODE_LOG_LEVEL=DEBUG
-if (DEBUG || level !== "debug") {
-  await client.app.log({ body: { service, level, message, extra } })
-}
-```
-
-### 3. Avoid Sensitive Data
-
-```ts
-// Good: Redact sensitive data
-await log.info("API key configured", { provider: "openai", keyLength: apiKey.length })
-
-// Bad: Log secrets
-await log.info("API key configured", { apiKey })  // ❌ Never log secrets
-```
-
-### 4. Use Async Properly
-
-```ts
-// Good: Await log calls in async contexts
-await log.info("Plugin initialized")
-
-// Bad: Fire-and-forget (may lose logs if process exits)
-log.info("Plugin initialized")  // Missing await
-```
-
-### 5. TUI Always Uses Optional Chaining
-
-```ts
-// Good: Optional chaining in TUI
-await api.client?.app?.log?.({ body: { ... } })
-
-// Bad: Assumes client exists
-await api.client.app.log({ body: { ... } })  // ❌ May throw
-```
-
----
-
-## Example: Complete Logger
-
-`src/lib/logger.ts`:
-
-```ts
-import type { PluginInput } from "@opencode-ai/plugin"
-
-type Client = PluginInput["client"]
-type LogLevel = "info" | "warn" | "error" | "debug"
-type LogMetadata = Record<string, unknown>
-
-export interface Logger {
-  info: (msg: string, extra?: LogMetadata) => Promise<void>
-  warn: (msg: string, extra?: LogMetadata) => Promise<void>
-  error: (msg: string, extra?: LogMetadata) => Promise<void>
-  debug: (msg: string, extra?: LogMetadata) => Promise<void>
-}
-
-export function createSdkLogger(
-  client: Client,
-  pluginId: string,
-): Logger {
-  const DEBUG = process.env.OPENCODE_LOG_LEVEL == "DEBUG" ? true : false
-
-  const log = async (
-    level: LogLevel,
-    msg: string,
-    extra?: LogMetadata,
-  ): Promise<void> => {
-    if (level === "debug" && !DEBUG) return
-
-    await client.app.log({
-      body: {
-        service: pluginId,
-        level,
-        message: msg,
-        extra: extra ?? {},
-      },
-    })
-  }
-
-  return {
-    info: (msg, extra) => log("info", msg, extra),
-    warn: (msg, extra) => log("warn", msg, extra),
-    error: (msg, extra) => log("error", msg, extra),
-    debug: (msg, extra) => log("debug", msg, extra),
-  }
-}
-
-export function createTuiLogger(
-  api: TuiPluginApi,
-  pluginId: string,
-): Omit<Logger, "info" | "warn" | "error" | "debug"> & {
-  info: (msg: string, extra?: Record<string, unknown>) => void
-  warn: (msg: string, extra?: Record<string, unknown>) => void
-  error: (msg: string, extra?: Record<string, unknown>) => void
-  debug: (msg: string, extra?: Record<string, unknown>) => void
-} {
-  const DEBUG = process.env.OPENCODE_LOG_LEVEL == "DEBUG" ? true : false
-
-  const log = (
-    level: LogLevel,
-    msg: string,
-    extra?: Record<string, unknown>,
-  ) => {
-    if (level === "debug" && !DEBUG) return
-    void api.client.app.log({
-      service: pluginId,
-      level,
-      message: msg,
-      extra,
-    })
-  }
-
-  return {
-    info:  (msg, extra) => log("info", msg, extra),
-    warn:  (msg, extra) => log("warn", msg, extra),
-    error: (msg, extra) => log("error", msg, extra),
-    debug: (msg, extra) => log("debug", msg, extra),
-  }
-}
-```
-
----
-
-## See Also
-
-- [SDK Reference](../../../docs/instructions/sdk-reference.md) — Complete `client.app.log()` documentation
-- [plugin-server](../plugin-server/SKILL.md) — Server plugin development patterns
-- [plugin-tui](../plugin-tui/SKILL.md) — TUI plugin development patterns
-- [opencode-troubleshooting](../opencode-troubleshooting/SKILL.md) — Debug logging troubleshooting
+For lifecycle and service troubleshooting, read
+[opencode-troubleshooting](../opencode-troubleshooting/SKILL.md).

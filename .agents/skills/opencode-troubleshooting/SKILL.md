@@ -1,211 +1,117 @@
 ---
 name: opencode-troubleshooting
-description: Troubleshooting guide for opencode — plugin loading issues, TUI problems, skill discovery, config resolution, and common error patterns. Use when debugging opencode issues.
+description: Diagnose OpenCode V2 plugin loading, TUI integration, service health, skill discovery, and config problems. Use for failures, not routine installation or changes to global service state.
 ---
 
-# OpenCode Troubleshooting
+# V2 Troubleshooting
 
-Systematic troubleshooting steps for common opencode issues. For full architecture reference, see `docs/instructions/opencode-plugin-architecture.md`.
+Fetch the [official troubleshooting page](https://opencode.ai/docs/troubleshooting)
+and the relevant [plugin](https://opencode.ai/docs/build/plugins) or
+[skills](https://opencode.ai/docs/skills) page before diagnosing host behavior.
+First distinguish a client problem, shared server problem, or location-specific
+plugin problem. Do not assume an implementation has migrated because its docs have.
 
----
+## Plugin Does Not Load
 
-## Plugin Doesn't Load
+1. Inspect the target version, active configuration, and actual package exports.
+2. Confirm default exports use V2 `Plugin.define({ id, setup })`, with the right
+   server/TUI SDK entrypoint. A V1 function returning hooks is not a V2 plugin.
+3. Check `plugins` in `opencode.json(c)`. Configured local paths must be directories.
+   Do not point at a compiled server file or register the TUI twice.
+4. Verify the server part is active for the intended location. The TUI loads its
+   package's TUI part; TUI-only packages use global `cli.json`.
+5. Inspect import resolution in the actual installed package. Workspace aliases,
+   missing declarations, or mismatched emitted extensions can hide build defects.
+6. Check available errors/logs without running legacy installers or wiping caches.
 
-### Server Plugin
+For TUI failures, verify compatible OpenTUI/Solid peers, JSX handling, official
+`@opencode/plugin/tui` imports, dot-separated slot names, and typed slot inputs.
+Do not replace types with `any`, copy files blindly to `dist`, or silently disable
+commands through guards around removed APIs.
 
-1. **Check file extension** — must be `.js` or `.ts`
-2. **Verify export** — must export a function, not a plain object:
-   ```ts
-   export const MyPlugin = async (ctx) => { return { /* hooks */ } }
-   export default MyPlugin
-   ```
-3. **Check import path** — if using `@opencode-ai/plugin`, ensure it's installed
-4. **Check config** — verify path in `opencode.json` `"plugin"` array is correct
-5. **Enable debug logging**:
-   ```bash
-   export OPENCODE_LOG_LEVEL=DEBUG
-   opencode
-   ```
-6. **Check for silent errors** — use `api.client.app.log()`, not `console.log`
-7. **Don't import from `@opencode-ai/plugin/tui`** — causes silent load failures
+## Service and Logs
 
-### TUI Plugin
-
-1. **File must be `.tsx`** — not `.js` or `.jsx`
-2. **Must start with pragma**:
-   ```ts
-   /** @jsxImportSource @opentui/solid */
-   ```
-3. **`tsconfig.json` must have** `"jsx": "preserve"`
-4. **Build script must copy** `.tsx` to `dist/`, not compile to `.jsx`
-5. **Don't import types from `@opencode-ai/plugin/tui`** — silent failure
-6. **Check `tui.json`** — verify path is correct in the array
-7. **Use `api: any`** — typed imports break TUI runtime
-8. **Debug with SDK logger**:
-    ```ts
-    await api.client?.app?.log?.({
-      body: { service: "my-plugin-tui", level: "info", message: "loaded" },
-    })
-    ```
-
----
-
-## Skill Not Showing Up
-
-1. **`SKILL.md` must be all caps** — not `skill.md` or `Skill.md`
-2. **Frontmatter must include** `name` and `description`:
-   ```yaml
-   ---
-   name: my-skill
-   description: What this skill does
-   ---
-   ```
-3. **Name must match directory** — `skills/my-skill/SKILL.md` → `name: my-skill`
-4. **Name validation** — lowercase, hyphen-separated, 1-64 chars, regex: `^[a-z0-9]+(-[a-z0-9]+)*$`
-5. **Unique across all locations** — no duplicate names in `.opencode/`, `~/.config/`, `.claude/`, `.agents/`
-6. **Check permissions** — skills with `"deny"` are hidden from agents:
-   ```json
-   { "permission": { "skill": { "my-skill": "allow" } } }
-   ```
-7. **Check agent tools** — if `skill: false` in agent config, the tool is disabled entirely
-
----
-
-## Config Not Applying
-
-1. **Check precedence order** (later overrides earlier):
-   - Remote config → Global config → Custom config → Project config → `.opencode` dirs → Inline config → Managed settings
-2. **Config files are merged, not replaced** — non-conflicting settings from all sources are preserved
-3. **Managed settings override everything** — check `/Library/Application Support/opencode/` (macOS) or `/etc/opencode/` (Linux)
-4. **Use debug command** to see resolved config:
-   ```bash
-   opencode debug config
-   ```
-5. **Check for typos** — JSONC supports comments, JSON does not
-6. **Variable substitution** — `{env:VAR}` returns empty string if not set
-
----
-
-## Debug Logging
-
-### Server Plugin (SDK Structured Logging)
-
-**Recommended approach:**
-
-```ts
-export const MyPlugin: Plugin = async ({ client }) => {
-  await client.app.log({
-    body: {
-      service: "my-plugin",
-      level: "info",
-      message: "Plugin initialized",
-      extra: { project, directory },
-    },
-  })
-  
-  return {
-    event: async ({ event }) => {
-      await client.app.log({
-        body: {
-          service: "my-plugin",
-          level: "debug",
-          message: `Event: ${event.type}`,
-          extra: { sessionID: event.properties.sessionID },
-        },
-      })
-    },
-  }
-}
-```
-
-Levels: `debug`, `info`, `warn`, `error`.
-
-Run with: `export OPENCODE_LOG_LEVEL=DEBUG` (or `pnpm run debug`)
-
-### TUI Plugin (SDK Only — No stderr)
-
-```ts
-// SDK logging only — silently discards if client not available
-await api.client?.app?.log?.({
-  body: {
-    service: "my-plugin-tui",
-    level: "info",
-    message: "TUI initialized",
-  },
-})
-```
-
-### Filter All Logs
+Inspect service registration/health without changing configuration:
 
 ```bash
-opencode --log-level DEBUG --print-logs 2>&1 | grep "my-plugin"
+opencode service status
 ```
 
-See [plugin-logging](../plugin-logging/SKILL.md) for complete patterns.
-
----
-
-## Server Issues
-
-### Port Conflicts
+The documented API health command is:
 
 ```bash
-# Check if port is in use
-lsof -i :4096
-
-# Use different port
-opencode serve --port 5000
+opencode api get /api/info
 ```
 
-### Authentication
+Unlike a passive status read, `opencode api` can start the background service if
+needed. Use it only when that side effect is acceptable.
 
-```bash
-OPENCODE_SERVER_PASSWORD=your-password opencode serve
-# Username defaults to "opencode", override with OPENCODE_SERVER_USERNAME
+Installed logs are documented at:
+
+```text
+~/.local/share/opencode/log/opencode.log
 ```
 
-### CORS
+Filter by `role=server` or `role=cli`, then the relevant `run` and plugin ID.
+See [plugin-logging](../plugin-logging/SKILL.md) for redaction and sink verification.
 
-```bash
-opencode serve --cors http://localhost:5173 --cors https://app.example.com
-```
+Use a private `opencode --standalone` instance only in an approved reproduction
+environment. Restart a shared service only if unhealthy and the user approves
+the interruption. Do not edit/delete its database, registration, or service files.
 
-### mDNS Discovery
+## Sidebar or Commands Do Not Update
 
-```bash
-opencode serve --mdns --mdns-domain myproject.local
-```
+- `sidebar.content` supplies `sessionID`, not V1 `session_id`.
+- Keep slot props, model selection, and theme reads inside reactive computations.
+- Resolve command sessions from the current route rather than the last sidebar.
+- Use `context.keymap.layer`, `context.ui.dialog.select`, and
+  `context.ui.toast.show` with target-version signatures.
+- Check the server RPC registration and explicit method location.
+- Filter RPC events by location. After subscription failure, re-establish the
+  subscription and refetch state; there is no event replay or automatic client
+  reconnection to assume.
+- Check stale response/revision handling before adding more polling timers.
 
----
+## Skill Missing or Wrong Content
 
-## File Sandbox Errors
+V2 skill facts to verify against the official page:
 
-`api.client.file.read()` is sandboxed to the workspace directory.
+- Native project source: `.opencode/skills`; this repo's `.agents/skills` remains
+  a supported compatibility source.
+- A source can contain a root Markdown file or a directory with `SKILL.md`.
+- The path determines the exact, case-sensitive skill ID. Frontmatter `name` is
+  a display label, not necessarily the ID.
+- A clear `description` is needed for model advertisement. Runtime frontmatter
+  is otherwise optional; recommended kebab-case naming is not enforced validation.
+- `metadata.opencode/autoinvoke: false` hides model advertisement but still
+  permits explicit loading, subject to permissions.
+- Later sources can override the same ID. Check source precedence rather than
+  claiming duplicate IDs are categorically forbidden.
+- Use V2 ordered `permissions` rules with action `skill` and the skill ID resource.
 
-**Solution:** Use Node `fs` directly:
+Check the file actually selected and load it explicitly to verify its body.
+Supporting resources are not loaded merely because discovery lists their paths.
+Do not move this repo's skill directory just to match the preferred native layout.
 
-```ts
-import { readFileSync, existsSync } from "fs"
+## Config and Credential Problems
 
-if (existsSync(path)) {
-  const content = readFileSync(path, "utf-8")
-}
-```
+Check the [current config rules](https://opencode.ai/docs/config), intended
+location, and global versus project scope. V2 terminal settings belong in global
+`cli.json`; edits to legacy `tui.json` are not the native V2 workflow.
+Normal config changes reload automatically; `/reload` requests a full reload.
+Unwatched local dependencies may need additional handling.
 
----
+The shared service owns polling and credentials. A TUI shell variable does not
+update an already-running server. Before changing credentials, read
+[plugin-config-patterns](../plugin-config-patterns/SKILL.md).
 
-## Common Error Patterns
+V2 server authentication uses `OPENCODE_PASSWORD` (the legacy password alias
+remains accepted); the username is fixed as `opencode`. Do not recommend the
+removed username override.
 
-| Issue | Solution |
-|-------|----------|
-| `api.keymap.registerLayer` breaks loading | Guard with `if (!keymap?.registerLayer) return` |
-| Toast notifications not showing | Use `.catch(() => {})` — they're non-blocking |
-| `session_id` undefined in slot props | Make it optional — non-session slots don't provide it |
-| Plugin logs not visible | Use `api.client.app.log()`, not `console.log` or `stderr` |
-| JSX not rendering in TUI | Check `jsx: "preserve"` in tsconfig, `.tsx` extension |
-| Build produces `.jsx` instead of `.tsx` | Copy file, don't compile — TUI runtime transforms JSX |
-| Plugin hooks not firing | Verify hook name matches exactly (case-sensitive) |
-| Event handler not receiving events | Check `event.type` matches exactly |
-| Tool not showing up in agent | Check `tools` config and `permission` settings |
-| Agent not appearing in Tab cycle | Must be `mode: "primary"` or `mode: "all"` |
-| Subagent not responding to @mention | Check `permission.task` for the agent |
+## Report
+
+Summarize the affected version, client/server/location boundary, reproduction,
+evidence, and remaining unknowns. Redact secrets and user content. Distinguish
+static investigation from a reproduced live failure, and do not publish an issue
+or change global settings without authorization.

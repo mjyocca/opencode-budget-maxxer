@@ -1,276 +1,118 @@
 # Budget Maxxer — Development Guide
 
-## What This Is
+## Project and Migration Status
 
-An opencode plugin that surfaces provider usage limits and quota data in the TUI sidebar. Supports OpenCode Go, OpenCode Zen, and GitHub Copilot with per-session provider tracking and manual override.
+Budget Maxxer displays OpenCode Go, OpenCode Zen, and GitHub Copilot quota data
+in the TUI sidebar. Preserve per-session provider overrides and `/budget:show`.
 
-**Key features:**
-- **Provider quota polling** — Fetches usage limits from provider APIs on a refresh interval
-- **Per-session state** — Each session independently tracks which provider to display
-- **Manual override** — `/budget:show` lets users pin the sidebar to any provider
-- **Auto-follow mode** — Default behavior follows the active model in each session
-- **TUI sidebar meter** — Visual display with provider name, usage bar, and reset time
+The implementation and package scripts still use V1 APIs. Development guidance
+now targets OpenCode V2, initially 2.4.4; documentation updates are not evidence
+that the runtime migration is complete. Read the relevant source before changing
+it, and label proposed behavior separately from verified behavior.
 
-**First time?** Load the `plugin-quick-start` skill to learn common plugin patterns.
+For OpenCode API work, fetch the relevant
+[official V2 documentation](https://opencode.ai/docs/build/plugins) and check
+the target release's exported types. If they disagree, report the discrepancy;
+do not fall back silently to V1 examples or internal host APIs.
 
----
+## Commands
 
-## Quick Start
+Run from the repository root; verify scripts in `package.json` as they change:
 
 ```bash
-# 1. Set config
-cp .env.local.example .env.local
-# Or manually: export OPENCODE_CONFIG_CONTENT='{"plugin":["./dist/index.js"]}'
-
-# 2. Install dependencies
 pnpm install
-
-# 3. Build
-pnpm run build
-
-# 4. Type-check without emitting
 pnpm run build:check
-
-# 5. Watch mode during development
-pnpm run dev
+pnpm test
 ```
 
----
-
-## Project Structure
-
-```
-opencode-budget-maxxer/
-├── src/
-│   ├── index.ts          # Server plugin — hooks, tools, chat.headers
-│   ├── tui.tsx           # TUI plugin — sidebar slot, /budget:show command
-│   ├── cache.ts          # Per-session quota cache, mutex, provider alias mapping
-│   ├── lib/              # Shared utilities (HTTP, auth, config, hooks)
-│   └── providers/        # Provider implementations (Go, Zen, Copilot)
-├── tests/                # Test suite
-├── scripts/
-│   ├── build-tui.mjs     # Copies tui.tsx → dist/tui.tsx (no compilation)
-│   ├── dev-tui-install.mjs
-│   └── dev-tui-uninstall.mjs
-├── dist/                 # Build output
-├── package.json
-├── tsconfig.json         # jsx: "preserve" (required for TUI runtime)
-├── .agents/skills/       # Agent skills for development guidance
-└── AGENTS.md             # This file
-```
-
----
-
-## Exports
-
-| Export Path | File | Purpose |
-|-------------|------|---------|
-| `.` | `dist/index.js` | Server plugin (default) |
-| `./server` | `dist/index.js` | Server plugin (explicit) |
-| `./tui` | `dist/tui.tsx` | TUI plugin (raw TSX, not compiled) |
-
----
-
-## Installing in opencode
-
-### Global installation (recommended)
-
-Use `pnpm run plugin:install` to register both server and TUI plugins globally:
-
-```bash
-pnpm run plugin:install
-```
-
-This adds the plugin to:
-- **Server plugin**: `opencode.json` in your config directory
-- **TUI plugin**: `tui.json` in your config directory
-
-Both configs use `comment-json` to preserve any existing comments and settings.
-
-### Local development
-
-For local development without global registration, use `OPENCODE_CONFIG_CONTENT` to inject the plugin entry:
-
-```bash
-export OPENCODE_CONFIG_CONTENT='{"plugin":["./dist/index.js"]}'
-```
-
-You can set this in your .envrc or .env.local. The server plugin uses a **relative path** (`./dist/index.js`) so it resolves correctly from any workspace location.
-
-For TUI plugin during local development, run `pnpm run dev:install` to add the workspace to `~/.config/opencode/tui.json`, or manually edit:
-
-```json
-["/absolute/path/to/opencode-budget-maxxer"]
-```
-
-The TUI runtime loads `tui.tsx` from the `dist/` directory.
-
-### From npm (after publishing)
-
-```json
-{
-  "plugin": [
-    "opencode-budget-maxxer"
-  ]
-}
-```
-
----
-
-## Development Workflow
-
-### Server Plugin
-
-1. Edit `src/index.ts` or provider files
-2. `pnpm run build` (or `pnpm run dev` for watch)
-3. Restart opencode to pick up changes
-
-### TUI Plugin
-
-1. Edit `src/tui.tsx`
-2. `pnpm run build` (copies `.tsx` to `dist/`)
-3. Restart opencode TUI to pick up changes
-
-### Debug Logging
-
-Server plugin — use SDK logger:
-```ts
-await client.app.log({
-  body: {
-    service: "opencode-budget-maxxer",
-    level: "debug",
-    message: "Plugin initialized",
-    extra: { project, directory },
-  },
-})
-```
-
-TUI plugin — use SDK logger (no stderr fallback to avoid UI pollution):
-```ts
-await api.client?.app?.log?.({
-  body: {
-    service: "budget-maxxer-tui",
-    level: "info",
-    message: "TUI initialized",
-  },
-})
-```
-
-Filter logs:
-```bash
-opencode --log-level DEBUG --print-logs 2>&1 | grep "budget-maxxer"
-```
-
-See [plugin-logging](./.agents/skills/plugin-logging/SKILL.md) for complete patterns. Note: TUI plugins use the SDK logger with no stderr fallback.
-
----
-
-## Key Conventions
-
-### Server Plugin (`src/index.ts`)
-
-- Export a `Plugin` function (not a plain object)
-- Use `tool()` from `@opencode-ai/plugin` to define tools
-- Register event handlers via the returned hooks object
-- Log via `client.app.log()` for structured logging (see [plugin-logging](./.agents/skills/plugin-logging/SKILL.md))
-- Context params: `client`, `project`, `directory`, `worktree`, `$` (Bun shell)
-
-### TUI Plugin (`src/tui.tsx`)
-
-- **Must** start with `/** @jsxImportSource @opentui/solid */`
-- **Must** use `.tsx` extension (not `.js` or `.jsx`)
-- `tsconfig.json` must have `"jsx": "preserve"`
-- Do **not** import types from `@opencode-ai/plugin/tui` (breaks loading)
-- Use `api: any` instead of typed imports
-- Use `readFileSync`/`existsSync` from `fs` for file access (sandboxed API)
-- Register slots via `api.slots.register({ order, slots })`
-- Clean up via `api.lifecycle.onDispose()`
-
-### TUI Quick Reference
-
-- **Slots:** `sidebar_content`, `home_bottom`, `home_footer`, `session_prompt`, `app_bottom`
-- **Components:** `<box>`, `<text>`, `<scrollbox>`, `<Slider>`, `<Show>`, `<Markdown>`
-- **Theme:** `api.theme.current.text`, `.textMuted`, `.error`, `.warning`
-
-For the complete list of hooks, events, slots, and components, see the [architecture reference](./docs/instructions/opencode-plugin-architecture.md).
-
----
-
-## Architecture Notes
-
-### Dependency Direction
-
-```
-index.ts → providers/ → lib/
-```
-
-Nothing in `lib/` imports from `providers/`. Provider files are self-contained implementations that the server plugin consumes.
-
-### Cache Design
-
-`src/cache.ts` manages per-session quota state with:
-- **Mutex** — Serializes all read-modify-write operations to prevent race conditions
-- **Provider alias mapping** — `mapProviderID()` normalizes IDs across opencode versions
-- **Session override storage** — Users can pin a session to a specific provider
-- **Migration support** — Handles schema changes between versions
-
-### Session Tracking
-
-The TUI plugin tracks the current session via `sidebar_content` slot props (`props.session_id`), not via `tui.session.select` events. This ensures the session ID is available on plugin load, not just on session switches.
-
----
-
-## Available Hooks
-
-The plugin function returns an object with any combination of these hooks:
-
-- **Lifecycle:** `dispose`
-- **Tools:** `tool` map
-- **Config:** `config(cfg)`
-- **Chat pipeline:** `chat.message`, `chat.params`, `chat.headers`
-- **Tool lifecycle:** `tool.execute.before`, `tool.execute.after`, `tool.definition`
-- **Command:** `command.execute.before`
-- **Shell:** `shell.env`
-- **Permission:** `permission.asked`, `permission.replied`
-- **Compaction:** `experimental.session.compacting`
-- **Events:** `event` hook receives all 34+ event types
-
-See the [architecture reference](./docs/instructions/opencode-plugin-architecture.md) for detailed documentation on each hook and event.
-
----
-
-## Available Skills
-
-| Skill | When to Use |
-|-------|-------------|
-| `plugin-quick-start` | First tasks: add tool, handle event, add TUI slot — start here for new plugins |
-| `plugin-spec` | Defining plugin vision — problem, use cases, design, implementation plan |
-| `plugin-server` | Developing server plugins — hook registration, tool definitions, event handling |
-| `plugin-tui` | TUI plugin development — slots, components, theme, events, troubleshooting |
-| `solidjs-tui` | SolidJS for TUI — signals, effects, memos, resources, stores, control flows, lifecycle |
-| `plugin-logging` | Logging patterns — SDK structured logging, TUI fallback, debug modes |
-| `plugin-config-patterns` | Config resolution, JSONC parsing, API key lookup, runtime paths |
-| `opencode-agents` | Configuring or creating agents — permissions, subagents, agent options |
-| `opencode-troubleshooting` | Debugging issues — plugin loading, TUI problems, config resolution |
-
-Skills are loaded automatically. Agents discover them via the `skill` tool and load context on demand.
-
----
-
-## OpenCode Reference
-
-For detailed information about opencode plugin architecture, hooks, events, SDK, server API, TUI components, config system, agents, and skills:
-
-- **[OpenCode Plugin Architecture](./docs/instructions/opencode-plugin-architecture.md)** — comprehensive reference covering all opencode plugin development topics
-
----
-
-## Known Gotchas
-
-1. **TUI file must be `.tsx`** — the runtime looks for this extension specifically
-2. **`jsx: "preserve"` is required** — JSX must not be compiled away
-3. **`api.client.file.read()` is sandboxed** — use Node `fs` directly for files outside workspace
-4. **Don't import from `@opencode-ai/plugin/tui`** — causes silent load failures
-5. **`api.keymap.registerLayer` may break loading** — untested API surface
-6. **`session_id` in slot props must be optional** — non-session slots don't have it
-7. **Toast notifications are non-blocking** — don't await them in event handlers
+`pnpm run build` currently emits server output and copies the TUI entrypoint.
+`pnpm run dev` currently watches TypeScript output only. These are legacy build
+details, not requirements for the V2 package layout.
+
+The current `plugin:install`, `plugin:uninstall`, `dev:install`, and
+`dev:uninstall` scripts edit global configuration using V1 conventions. Do not
+run them for V2 validation until they have been migrated and their use approved.
+Do not install, publish, or change global service/config settings as a side effect
+of documentation, testing, or implementation work.
+
+## Architecture and Boundaries
+
+- Current entrypoints: `src/index.ts` and `src/tui.tsx`; adapters: `src/providers/`;
+  shared utilities: `src/lib/`; presentation: `src/tui/`; tests: `tests/`.
+- The existing `src/cache.ts` file bridge is legacy. Its in-memory mutex does not
+  coordinate separate server and TUI processes.
+- V2 target: server-owned polling and credentials, a validated shared RPC contract,
+  and a TUI that reads snapshots/events rather than server files.
+- Keep shared metadata/contracts free of server initialization and credentials.
+  TUI code must not import provider factories, polling, or auth implementations.
+- Preserve provider parsers and quota meaning unless tests demonstrate a change
+  is needed. Go/Zen dashboard scraping and Copilot's internal quota endpoint are
+  upstream dependencies, not APIs made official by this migration.
+- Use `ctx.storage` for ordinary plugin state where appropriate; do not assume
+  it is a secure credential vault or an atomic transaction API.
+- Keep credentials out of logs, fixtures, RPC payloads, and committed files.
+  Dashboard cookies are not model API keys; do not overwrite native credentials.
+
+## V2 Integration Rules
+
+- Default-export `Plugin.define({ id, setup })` using `@opencode/plugin` on the
+  server and `@opencode/plugin/tui` in the TUI. Keep IDs stable.
+- Register hooks/transforms on their owning domains. Transform callbacks must
+  remain synchronous, repeatable state edits.
+- Return cleanup from `setup` for owned timers, subscriptions, and in-flight work.
+  Check automatic registration disposal before adding redundant cleanup.
+- Render JSX through OpenTUI/Solid with a compatible JSX configuration and peers;
+  do not bundle another copy of the host UI runtime.
+- Use `context.ui.slot({ append: "sidebar.content", render })`. Its input has
+  `sessionID: string`; other slots have their own typed inputs.
+- Use official keymap layers, dialogs, toasts, semantic theme tokens, and
+  `usePlugin()` in host-rendered components. Do not substitute `any` for SDK typing.
+- Determine command session context from the current route, even with a hidden
+  sidebar. Keep slot props reactive and handle absent/unsupported selected models.
+- Scope RPC calls and filter events by location. Events are live-only; restore
+  subscriptions and fetch fresh snapshots after disconnection.
+- One `plugins` entry in `opencode.json(c)` loads server and TUI package parts.
+  Configured local paths name directories. `cli.json` is for terminal settings
+  and TUI-only plugins; do not write legacy `tui.json`.
+- Validate every runtime import from a fresh installed package. Workspace aliases
+  and stale ignored build artifacts must not conceal missing published modules.
+
+## Task Routing
+
+Load only the skill needed for the task; discovery advertises skills, not their
+full contents. These paths resolve from this file:
+
+| Task | Read |
+|------|------|
+| First V2 entrypoint/tool/slot | [plugin-quick-start](.agents/skills/plugin-quick-start/SKILL.md) |
+| Server hooks, polling, or RPC | [plugin-server](.agents/skills/plugin-server/SKILL.md) |
+| Sidebar, commands, dialogs | [plugin-tui](.agents/skills/plugin-tui/SKILL.md) |
+| Solid ownership or async reactivity | [solidjs-tui](.agents/skills/solidjs-tui/SKILL.md) |
+| Config, plugin options, credentials | [plugin-config-patterns](.agents/skills/plugin-config-patterns/SKILL.md) |
+| Logging and diagnostics | [plugin-logging](.agents/skills/plugin-logging/SKILL.md) |
+| Loading/service/skill failures | [opencode-troubleshooting](.agents/skills/opencode-troubleshooting/SKILL.md) |
+| Agent definitions and permissions | [opencode-agents](.agents/skills/opencode-agents/SKILL.md) |
+| Significant feature specification | [plugin-spec](.agents/skills/plugin-spec/SKILL.md) |
+
+For architecture boundaries, read
+[the project architecture reference](docs/instructions/opencode-plugin-architecture.md).
+For client versus plugin API choices, read
+[the SDK reference](docs/instructions/sdk-reference.md). Report a missing required
+reference rather than inventing its contents.
+
+## Verification
+
+After code changes, run the applicable tests and type-check. For integration
+changes, also verify installed-package loading, session/location isolation,
+reconnection, and reload/disable cleanup in an approved test environment.
+
+For documentation and skills, check links, code fences, commands against
+`package.json`, and examples against official V2 contracts. Report static checks
+separately from compilation, skill-loading checks, and live runtime tests.
+Config changes normally reload automatically; `/reload` forces a full reload.
+Unwatched source dependencies may need separate handling. Do not routinely restart
+the shared service; reserve that action for approved lifecycle diagnostics.
+
+Keep migration progress in the requested spec, not in this persistent guide.
+Local-only specs are not necessarily included in stashes or shared worktrees.
+Preserve unrelated changes, existing commits, stashes, and ignored local artifacts.
