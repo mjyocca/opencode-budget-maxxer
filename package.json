@@ -40,6 +40,7 @@
     "src/rpc.ts",
     "src/tui/BudgetMeterView.tsx",
     "src/tui/renderers.tsx",
+    "src/tui/zen-budget-loader.ts",
     "src/tui/index.tsx",
     "src/lib/core/constants.ts",
     "src/lib/core/providers.ts",

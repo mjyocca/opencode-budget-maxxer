@@ -15,6 +15,7 @@ import {
   renderCopilotQuota,
   type ZenBudgetSummary,
 } from "./renderers.tsx";
+import { fetchZenLimitsWithNullRetry } from "./zen-budget-loader.ts";
 
 const REFRESH_INTERVAL_MS = 15_000;
 const ZEN_BUDGET_REFRESH_INTERVAL_MS = 60_000;
@@ -151,16 +152,17 @@ export function BudgetMeterView(props: {
       </Show>
       <Show when={snapshot()} fallback={<box height={0}></box>}>
         <Show
+          keyed
           when={selectedProviderID()}
           fallback={<text fg={context.theme.text.muted}>Select a supported model or use /budget:show.</text>}
         >
-      {(providerID: Accessor<ProviderID>) => (
-        providerID() === "opencode"
+      {(providerID: ProviderID) => (
+        providerID === "opencode"
           ? <ZenBudgetView />
           : (
             <Show when={selectedProvider()} fallback={
               <text fg={context.theme.text.muted}>
-                {`${PROVIDER_LABELS[providerID()]} quota is not available yet.`}
+                {`${PROVIDER_LABELS[providerID]} quota is not available yet.`}
               </text>
             }>
               {(provider: Accessor<ProviderState>) => (
@@ -169,15 +171,15 @@ export function BudgetMeterView(props: {
                   fallback={
                     <text fg={context.theme.text.muted}>
                       {provider().status === "loading"
-                        ? `Loading ${PROVIDER_LABELS[providerID()]} quota…`
+                        ? `Loading ${PROVIDER_LABELS[providerID]} quota…`
                         : provider().status === "unconfigured"
-                          ? `${PROVIDER_LABELS[providerID()]} is not configured.`
-                          : provider().error ?? `${PROVIDER_LABELS[providerID()]} quota unavailable.`}
+                          ? `${PROVIDER_LABELS[providerID]} is not configured.`
+                          : provider().error ?? `${PROVIDER_LABELS[providerID]} quota unavailable.`}
                     </text>
                   }
                 >
                   {(data: Accessor<unknown>) => {
-                    if (providerID() === "opencode-go") {
+                    if (providerID === "opencode-go") {
                       return renderGoQuota(data() as GoRateLimit, context.theme);
                     }
                     return renderCopilotQuota(data() as CopilotUsage, context.theme);
@@ -250,13 +252,24 @@ function ZenBudgetView() {
       const active = new AbortController();
       controller = active;
       try {
-        const response = await context.client.experimental.usage.limits(
-          { location },
-          { signal: active.signal },
+        const info = await fetchZenLimitsWithNullRetry(
+          signal => context.client.experimental.usage.limits(
+            { location },
+            { signal },
+          ),
+          active.signal,
         );
         if (disposed || active.signal.aborted) return;
-        const info = response.data;
-        setAccountAvailable(info !== null);
+        if (info === null) {
+          setAccountAvailable(false);
+          lastBudgetsJson = "[]";
+          setBudgets(current => current.length === 0 ? current : []);
+          setError(null);
+          setLoaded(true);
+          return;
+        }
+
+        setAccountAvailable(true);
         const seen = new Set<string>();
         const next: ZenBudgetSummary[] = [];
         for (const budget of info?.budgets ?? []) {
