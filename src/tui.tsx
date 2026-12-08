@@ -3,9 +3,16 @@
 import { Plugin } from "@opencode/plugin/tui";
 import { createSignal } from "solid-js";
 import { PLUGIN_ID } from "./lib/core/constants.ts";
-import { parseProviderArgument, PROVIDER_IDS, PROVIDER_LABELS } from "./lib/core/providers.ts";
+import {
+  parseProviderArgument,
+  PROVIDER_IDS,
+  PROVIDER_LABELS,
+  type ProviderID,
+} from "./lib/core/providers.ts";
+import type { BudgetSnapshot, ProviderState } from "./rpc.ts";
 import { BudgetRpc } from "./rpc.ts";
 import { BudgetMeterView } from "./tui/BudgetMeterView.tsx";
+import { fetchZenLimitsWithNullRetry } from "./tui/zen-budget-loader.ts";
 
 export default Plugin.define({
   id: PLUGIN_ID,
@@ -95,6 +102,71 @@ export default Plugin.define({
             setOverviewMode(value => !value);
           },
         },
+        {
+          id: `${PLUGIN_ID}.setup`,
+          title: "Set up budget providers",
+          description: "Discover supported budget providers and setup steps.",
+          group: "Budget Maxxer",
+          palette: true,
+          slash: { name: "budget:setup" },
+          async run() {
+            const route = context.ui.router.current();
+            const sessionID = route.type === "session" ? route.sessionID : null;
+            const location = context.location ?? context.data.location.default();
+            const snapshotPromise = sessionID
+              ? rpc.getSnapshot({ sessionID }, { location })
+                .then(value => value as BudgetSnapshot)
+                .catch(() => null)
+              : Promise.resolve(null);
+            const zenStatusPromise = fetchZenLimitsWithNullRetry(
+              signal => context.client.experimental.usage.limits(
+                { location },
+                { signal },
+              ),
+              new AbortController().signal,
+            ).then(info => {
+              if (info === null) return "Account unavailable";
+              const count = info.budgets?.length ?? 0;
+              return count === 0
+                ? "Connected · no budgets configured"
+                : `Connected · ${count} budget${count === 1 ? "" : "s"}`;
+            }).catch(() => "Could not check account");
+
+            const [snapshot, zenStatus] = await Promise.all([
+              snapshotPromise,
+              zenStatusPromise,
+            ]);
+            const routeNow = context.ui.router.current();
+            if (route.type === "session" &&
+              (routeNow.type !== "session" || routeNow.sessionID !== route.sessionID)) return;
+
+            const statusFor = (providerID: ProviderID) => {
+              if (providerID === "opencode") return zenStatus;
+              if (!snapshot) return sessionID
+                ? "Could not check status"
+                : "Open a session to check status";
+              const state = snapshot.providers.find(provider => provider.providerID === providerID);
+              return state ? describeProviderStatus(state) : "Status unavailable";
+            };
+            const selected = await context.ui.dialog.select<ProviderID>({
+              title: "Budget Maxxer · Provider setup",
+              options: PROVIDER_IDS.map(providerID => ({
+                title: `${PROVIDER_LABELS[providerID]} · ${statusFor(providerID)}`,
+                value: providerID,
+                description: setupHint(providerID),
+              })),
+            });
+            if (!selected) return;
+
+            const currentRoute = context.ui.router.current();
+            if (route.type === "session" &&
+              (currentRoute.type !== "session" || currentRoute.sessionID !== route.sessionID)) return;
+            await context.ui.dialog.alert({
+              title: `${PROVIDER_LABELS[selected]} setup`,
+              message: `Status: ${statusFor(selected)}\n\n${setupInstructions(selected)}`,
+            });
+          },
+        },
       ],
     }));
     return context.ui.slot({
@@ -109,3 +181,34 @@ export default Plugin.define({
     });
   },
 });
+
+function describeProviderStatus(state: ProviderState): string {
+  if (state.status === "loading") return "Checking";
+  if (state.status === "unconfigured") return "Not configured";
+  if (state.status === "error") {
+    return state.data ? "Configured · refresh failed" : "Could not check";
+  }
+  return state.stale ? "Configured · stale" : "Configured";
+}
+
+function setupHint(providerID: ProviderID): string {
+  switch (providerID) {
+    case "opencode-go":
+      return "Connect OpenCode or configure a server API key.";
+    case "opencode":
+      return "Connect OpenCode; workspace budgets are required.";
+    case "copilot":
+      return "Connect GitHub Copilot or configure a server token.";
+  }
+}
+
+function setupInstructions(providerID: ProviderID): string {
+  switch (providerID) {
+    case "opencode-go":
+      return "Use /connect to connect your OpenCode account, or set OPENCODE_API_KEY in the OpenCode server environment. Budget Maxxer does not collect or store credentials.";
+    case "opencode":
+      return "Use /connect to connect your OpenCode account. Zen budgets appear when budgets are configured for that workspace.";
+    case "copilot":
+      return "Use /connect to connect GitHub Copilot, or set GITHUB_TOKEN, COPILOT_TOKEN, or COPILOT_GITHUB_TOKEN in the OpenCode server environment. Budget Maxxer does not collect or store credentials.";
+  }
+}

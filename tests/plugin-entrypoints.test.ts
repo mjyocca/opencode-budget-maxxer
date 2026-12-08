@@ -53,6 +53,94 @@ describe("V2 entrypoints", () => {
     }));
   });
 
+  it("opens /budget:setup with every supported provider and its setup guidance", async () => {
+    const layer = vi.fn();
+    const setOverride = vi.fn();
+    const getSnapshot = vi.fn().mockResolvedValue({
+      revision: 1,
+      sessionID: "session-1",
+      override: null,
+      providers: [
+        {
+          providerID: "opencode-go",
+          status: "unconfigured",
+          updatedAt: null,
+          stale: false,
+          error: null,
+          data: null,
+        },
+        {
+          providerID: "copilot",
+          status: "ok",
+          updatedAt: 1,
+          stale: false,
+          error: null,
+          data: {},
+        },
+      ],
+    });
+    const select = vi.fn().mockResolvedValue("opencode-go");
+    const alert = vi.fn().mockResolvedValue(undefined);
+    const context = {
+      client: {
+        rpc: () => ({ getSnapshot, setOverride }),
+        experimental: {
+          usage: {
+            limits: vi.fn().mockResolvedValue({
+              data: {
+                workspace: { id: "workspace", usageURL: "https://example.test/usage" },
+                budgets: [],
+              },
+            }),
+          },
+        },
+      },
+      keymap: { layer },
+      ui: {
+        slot: vi.fn(() => () => {}),
+        router: { current: () => ({ type: "session", sessionID: "session-1" }) },
+        dialog: { select, alert },
+        toast: { show: vi.fn() },
+      },
+      data: { location: { default: () => ({ directory: "/test" }) } },
+      location: { directory: "/test" },
+    } as unknown as Tui.Context;
+
+    tui.setup(context);
+    const config = layer.mock.calls[0]![0]();
+    const setup = config.commands.find((command: { id: string }) =>
+      command.id === `${PLUGIN_ID}.setup`,
+    );
+    await setup.run();
+
+    expect(getSnapshot).toHaveBeenCalledWith(
+      { sessionID: "session-1" },
+      { location: { directory: "/test" } },
+    );
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Budget Maxxer · Provider setup",
+      options: [
+        expect.objectContaining({
+          value: "opencode-go",
+          title: "OpenCode Go · Not configured",
+        }),
+        expect.objectContaining({
+          value: "opencode",
+          title: "OpenCode Zen budgets · Connected · no budgets configured",
+        }),
+        expect.objectContaining({
+          value: "copilot",
+          title: "GitHub Copilot · Configured",
+        }),
+      ],
+    }));
+    expect(alert).toHaveBeenCalledWith(expect.objectContaining({
+      title: "OpenCode Go setup",
+      message: expect.stringContaining("OPENCODE_API_KEY"),
+    }));
+    expect(setOverride).not.toHaveBeenCalled();
+  });
+
   it("exports the shared contract with defined methods and events", () => {
     expect(BudgetRpc.id).toBe(PLUGIN_ID);
     expect(Object.keys(BudgetRpc.methods)).toEqual([
