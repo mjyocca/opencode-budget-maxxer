@@ -12,76 +12,90 @@ export default Plugin.define({
   setup(context) {
     const rpc = context.client.rpc(BudgetRpc);
     const [overrideRevision, setOverrideRevision] = createSignal(0);
+    const [overviewMode, setOverviewMode] = createSignal(false);
     context.keymap.layer(() => ({
       mode: "global",
-      commands: [{
-        id: `${PLUGIN_ID}.show`,
-        title: "Show budget provider",
-        description: "Pin a quota provider or follow the selected model.",
-        group: "Budget Maxxer",
-        palette: true,
-        slash: { name: "budget:show", arguments: true },
-        async run(input) {
-          const route = context.ui.router.current();
-          if (route.type !== "session") {
-            context.ui.toast.show({
-              message: "/budget:show is available in a session.",
-              variant: "warning",
-            });
-            return;
-          }
-          const sessionID = route.sessionID;
-          const argument = input?.trim();
-          let selected = argument ? parseProviderArgument(argument) : null;
-          if (!argument) {
-            selected = await context.ui.dialog.select<"auto" | (typeof PROVIDER_IDS)[number]>({
-              title: "Budget provider",
-              current: "auto",
-              options: [
-                { title: "Auto — follow selected model", value: "auto" },
-                ...PROVIDER_IDS.map(providerID => ({
-                  title: PROVIDER_LABELS[providerID],
-                  value: providerID,
-                })),
-              ],
-            }) ?? null;
-          }
-          if (!selected) {
-            if (argument) {
+      commands: [
+        {
+          id: `${PLUGIN_ID}.show`,
+          title: "Show budget provider",
+          description: "Pin a quota provider or follow the selected model.",
+          group: "Budget Maxxer",
+          palette: true,
+          slash: { name: "budget:show", arguments: true },
+          async run(input) {
+            const route = context.ui.router.current();
+            if (route.type !== "session") {
               context.ui.toast.show({
-                message: `Unknown provider "${argument}". Use auto, ${PROVIDER_IDS.join(", ")}.`,
+                message: "/budget:show is available in a session.",
+                variant: "warning",
+              });
+              return;
+            }
+            const sessionID = route.sessionID;
+            const argument = input?.trim();
+            let selected = argument ? parseProviderArgument(argument) : null;
+            if (!argument) {
+              selected = await context.ui.dialog.select<"auto" | (typeof PROVIDER_IDS)[number]>({
+                title: "Budget provider",
+                current: "auto",
+                options: [
+                  { title: "Auto — follow selected model", value: "auto" },
+                  ...PROVIDER_IDS.map(providerID => ({
+                    title: PROVIDER_LABELS[providerID],
+                    value: providerID,
+                  })),
+                ],
+              }) ?? null;
+            }
+            if (!selected) {
+              if (argument) {
+                context.ui.toast.show({
+                  message: `Unknown provider "${argument}". Use auto, ${PROVIDER_IDS.join(", ")}.`,
+                  variant: "error",
+                });
+              }
+              return;
+            }
+            const currentRoute = context.ui.router.current();
+            if (currentRoute.type !== "session" || currentRoute.sessionID !== sessionID) return;
+            try {
+              await rpc.setOverride(
+                { sessionID, providerID: selected === "auto" ? null : selected },
+                { location: context.location ?? context.data.location.default() },
+              );
+              // Events are best-effort invalidations. Also refresh this TUI
+              // directly so the command updates its sidebar even if an event is
+              // missed during subscription/reconnection.
+              setOverrideRevision(value => value + 1);
+              context.ui.toast.show({
+                message: selected === "auto"
+                  ? "Budget Maxxer is following the selected model."
+                  : `Budget Maxxer is showing ${PROVIDER_LABELS[selected]}.`,
+                variant: "success",
+                sessionID,
+              });
+            } catch (reason) {
+              context.ui.toast.show({
+                message: reason instanceof Error ? reason.message : String(reason),
                 variant: "error",
+                sessionID,
               });
             }
-            return;
-          }
-          const currentRoute = context.ui.router.current();
-          if (currentRoute.type !== "session" || currentRoute.sessionID !== sessionID) return;
-          try {
-            await rpc.setOverride(
-              { sessionID, providerID: selected === "auto" ? null : selected },
-              { location: context.location ?? context.data.location.default() },
-            );
-            // Events are best-effort invalidations. Also refresh this TUI
-            // directly so the command updates its sidebar even if an event is
-            // missed during subscription/reconnection.
-            setOverrideRevision(value => value + 1);
-            context.ui.toast.show({
-              message: selected === "auto"
-                ? "Budget Maxxer is following the selected model."
-                : `Budget Maxxer is showing ${PROVIDER_LABELS[selected]}.`,
-              variant: "success",
-              sessionID,
-            });
-          } catch (reason) {
-            context.ui.toast.show({
-              message: reason instanceof Error ? reason.message : String(reason),
-              variant: "error",
-              sessionID,
-            });
-          }
+          },
         },
-      }],
+        {
+          id: `${PLUGIN_ID}.toggle-overview`,
+          title: "Toggle budget overview",
+          description: "Switch between the current provider and all providers.",
+          group: "Budget Maxxer",
+          bind: "ctrl+alt+o",
+          palette: true,
+          run() {
+            setOverviewMode(value => !value);
+          },
+        },
+      ],
     }));
     return context.ui.slot({
       append: "sidebar.content",
@@ -89,6 +103,7 @@ export default Plugin.define({
         <BudgetMeterView
           sessionID={input.sessionID}
           overrideRevision={overrideRevision}
+          overviewMode={overviewMode}
         />
       ),
     });

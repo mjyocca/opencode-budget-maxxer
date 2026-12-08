@@ -29,6 +29,16 @@ describe("OpencodeZenProvider", () => {
     expect(provider.displayName).toBe("OpenCode Zen");
   });
 
+  it("setup command gives a manual dashboard URL without launching a browser", () => {
+    const toast = vi.fn();
+    const command = provider.setupCommand({ ui: { toast } });
+    command?.run();
+
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({
+      message: "Open OpenCode Zen dashboard manually: https://opencode.ai/zen",
+    }));
+  });
+
   it("loadAuth returns empty object when no credentials", async () => {
     const ctx: ProviderContext = { plugin: {} as any };
     const auth = await provider.loadAuth(ctx);

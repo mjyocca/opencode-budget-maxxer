@@ -11,9 +11,9 @@ import { queryGoRateLimit } from "./go.api";
 import type { GoRateLimit } from "./go.types";
 import { mergeQuotaCache } from "@/cache";
 import { createSdkLogger } from "@/lib/core/logger";
-import { openGoDashboard } from "@/lib/setup/go-setup";
 
 const POLL_INTERVAL_MS = 15_000;
+const GO_DASHBOARD_URL = "https://opencode.ai/console/go";
 
 export class OpencodeGoProvider implements Provider {
   readonly id = "opencode-go";
@@ -26,17 +26,13 @@ export class OpencodeGoProvider implements Provider {
       namespace: "palette",
       name: `budget-maxxer.setup-${this.id}`,
       title: `Setup ${this.displayName}`,
-      desc: `Open dashboard and get instructions for ${this.displayName} credential setup`,
+      desc: `Show the dashboard URL for ${this.displayName} credential setup`,
       category: "Budget Maxxer",
       slashName: `budget:setup_${this.id.replace(/-/g, "_")}`,
-      run: async () => {
-        const result = await openGoDashboard();
-        const message = result.opened
-          ? `Opened ${this.displayName} dashboard — check browser for instructions`
-          : `Open ${this.displayName} dashboard manually: ${result.url}`;
+      run: () => {
         api.ui.toast?.({
-          message,
-          variant: result.opened ? "info" : "warning",
+          message: `Open ${this.displayName} dashboard manually: ${GO_DASHBOARD_URL}`,
+          variant: "info",
         });
       },
     };

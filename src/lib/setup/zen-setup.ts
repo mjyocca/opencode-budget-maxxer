@@ -1,22 +1,4 @@
-import { spawn } from "node:child_process";
-import { platform } from "node:os";
 import { fetchWithTimeout } from "@/lib/http/fetch";
-
-export async function openZenDashboard(): Promise<{ opened: boolean; url: string; error?: string }> {
-  const url = "https://opencode.ai/zen";
-
-  if (platform() === "darwin") {
-    return spawnCommand("open", [url]).then(() => ({ opened: true, url }));
-  }
-  if (platform() === "linux") {
-    return spawnCommand("xdg-open", [url]).then(() => ({ opened: true, url }));
-  }
-  if (platform() === "win32") {
-    return spawnCommand("cmd", ["/c", "start", url]).then(() => ({ opened: true, url }));
-  }
-
-  return { opened: false, url, error: `Unsupported platform: ${platform()}` };
-}
 
 export async function validateZenCredentials(
   workspaceId: string,
@@ -61,13 +43,4 @@ export async function validateZenCredentials(
     const msg = err instanceof Error ? err.message : String(err);
     return { valid: false, windows: [], error: msg };
   }
-}
-
-function spawnCommand(cmd: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn(cmd, args, { detached: true, stdio: "ignore" });
-    proc.unref();
-    proc.on("error", reject);
-    proc.on("spawn", () => resolve());
-  });
 }

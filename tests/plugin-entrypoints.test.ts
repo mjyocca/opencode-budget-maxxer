@@ -4,8 +4,10 @@ import type { Plugin as Tui } from "@opencode/plugin/tui";
 import { testRender } from "@opentui/solid";
 import { PluginContextProvider } from "@opencode/plugin/tui";
 import { createComponent } from "solid-js";
+import { createSignal } from "solid-js";
 import server from "../src/index.ts";
 import tui from "../src/tui.tsx";
+import { ProviderOverview } from "../src/tui/BudgetMeterView.tsx";
 import { BudgetRpc } from "../src/rpc.ts";
 import { PLUGIN_ID } from "../src/lib/core/constants.ts";
 
@@ -133,6 +135,248 @@ describe("V2 entrypoints", () => {
       await view.renderOnce();
       expect(mockRpc.getSnapshot).toHaveBeenCalled();
       expect(view.captureCharFrame()).toContain("Budget Maxxer");
+    } finally {
+      await view.dispose();
+    }
+  });
+
+  it("toggles the provider overview with Ctrl+Alt+O", async () => {
+    let claim: Parameters<Tui.Context["ui"]["slot"]>[0] | undefined;
+    const layer = vi.fn();
+    const zenLimits = vi.fn().mockResolvedValue({
+      data: {
+        workspace: { id: "workspace", usageURL: "https://example.test/usage" },
+        budgets: [{
+          id: "budget-1",
+          limit: 20,
+          spent: 4,
+          scope: "each",
+          per: "set",
+          coverage: "all",
+          models: [],
+          vendors: [],
+          picked: false,
+          shared: false,
+          resetsAt: Date.now() + 60_000,
+        }],
+      },
+    });
+    const mockRpc = {
+      getSnapshot: vi.fn().mockImplementation(({ sessionID }: { sessionID: string }) => Promise.resolve({
+        revision: 1,
+        sessionID,
+        override: null,
+        providers: [
+          {
+            providerID: "opencode-go",
+            status: "ok",
+            updatedAt: 1,
+            stale: false,
+            error: null,
+            data: {
+              rolling5h: { usagePercent: 42, resetInSec: 1800, limited: false },
+              weekly: { usagePercent: 25, resetInSec: 3600, limited: false },
+              monthly: null,
+            },
+          },
+          {
+            providerID: "copilot",
+            status: "ok",
+            updatedAt: 1,
+            stale: false,
+            error: null,
+            data: {
+              plan: "individual",
+              tokenBasedBilling: false,
+              quotaResetDate: null,
+              premiumInteractions: {
+                entitlement: 100,
+                remaining: 65,
+                percent_remaining: 65,
+                unlimited: false,
+              },
+              chat: null,
+              completions: null,
+              organizations: [],
+              unlimited: false,
+            },
+          },
+        ],
+      })),
+      events: { on: vi.fn().mockReturnValue(() => {}) },
+    };
+    const context = {
+      theme: {
+        text: {
+          base: "#ffffff",
+          muted: "#888888",
+          feedback: {
+            success: { base: "#00ff00" as never },
+            warning: { base: "#ffff00" as never },
+            error: { base: "#ff0000" as never },
+          },
+        },
+      },
+      ui: {
+        slot: (input: NonNullable<typeof claim>) => {
+          claim = input;
+          return () => {};
+        },
+        model: { current: () => ({ providerID: "opencode-go", modelID: "test" }) },
+        router: { current: () => ({ type: "session", sessionID: "overview-session" }) },
+      },
+      location: { directory: "/test" },
+      data: {
+        on: vi.fn().mockReturnValue(() => {}),
+        location: { default: () => ({ directory: "/test" }) },
+      },
+      keymap: { layer },
+      client: {
+        rpc: () => mockRpc,
+        experimental: {
+          usage: { limits: zenLimits },
+        },
+      },
+    } as unknown as Tui.Context;
+
+    tui.setup(context);
+    const layerConfig = layer.mock.calls[0]![0]();
+    const toggle = layerConfig.commands.find((command: { id: string }) =>
+      command.id === `${PLUGIN_ID}.toggle-overview`,
+    );
+    expect(toggle).toMatchObject({ bind: "ctrl+alt+o" });
+    toggle.run();
+
+    if (!claim || claim.append !== "sidebar.content") {
+      throw new Error("Sidebar contribution was not registered");
+    }
+    const render = claim.render;
+    const view = await testRender(
+      () => createComponent(PluginContextProvider, {
+        value: context,
+        get children() { return render({ sessionID: "overview-session" }); },
+      }),
+      { width: 80, height: 14 },
+    );
+    try {
+      expect(mockRpc.getSnapshot).toHaveBeenCalledOnce();
+      await view.flush();
+      await view.renderOnce();
+      const frame = view.captureCharFrame();
+      expect(frame).toContain("Overview");
+    } finally {
+      await view.dispose();
+    }
+  });
+
+  it("renders a compact all-provider overview and marks the selected-model backend", async () => {
+    const snapshot = {
+      revision: 1,
+      sessionID: "overview-session",
+      override: null,
+      providers: [
+        {
+          providerID: "opencode-go",
+          status: "ok",
+          updatedAt: 1,
+          stale: false,
+          error: null,
+          data: {
+            rolling5h: { usagePercent: 42, resetInSec: 1800, limited: false },
+            weekly: { usagePercent: 25, resetInSec: 3600, limited: false },
+            monthly: null,
+          },
+        },
+        {
+          providerID: "copilot",
+          status: "ok",
+          updatedAt: 1,
+          stale: false,
+          error: null,
+          data: {
+            plan: "individual",
+            tokenBasedBilling: false,
+            quotaResetDate: null,
+            premiumInteractions: {
+              entitlement: 100,
+              remaining: 65,
+              percent_remaining: 65,
+              unlimited: false,
+            },
+            chat: null,
+            completions: null,
+            organizations: [],
+            unlimited: false,
+          },
+        },
+      ],
+    };
+    const context = {
+      theme: {
+        text: {
+          base: "#ffffff",
+          muted: "#888888",
+          feedback: {
+            success: { base: "#00ff00" as never },
+            warning: { base: "#ffff00" as never },
+            error: { base: "#ff0000" as never },
+          },
+        },
+      },
+      location: { directory: "/test" },
+      data: {
+        on: vi.fn().mockReturnValue(() => {}),
+        location: { default: () => ({ directory: "/test" }) },
+      },
+      client: {
+        experimental: {
+          usage: {
+            limits: vi.fn().mockResolvedValue({
+              data: {
+                workspace: { id: "workspace", usageURL: "https://example.test/usage" },
+                budgets: [{
+                  id: "budget-1",
+                  limit: 20,
+                  spent: 4,
+                  scope: "each",
+                  per: "set",
+                  coverage: "all",
+                  models: [],
+                  vendors: [],
+                  picked: false,
+                  shared: false,
+                  resetsAt: Date.now() + 60_000,
+                }],
+              },
+            }),
+          },
+        },
+      },
+    } as unknown as Tui.Context;
+    const [snapshotAccessor] = createSignal(snapshot as never);
+
+    const view = await testRender(
+      () => createComponent(PluginContextProvider, {
+        value: context,
+        get children() {
+          return createComponent(ProviderOverview, {
+            snapshot: snapshotAccessor,
+            modelProvider: () => "opencode-go",
+          });
+        },
+      }),
+      { width: 80, height: 12 },
+    );
+    try {
+      await view.flush();
+      await view.renderOnce();
+      const frame = view.captureCharFrame();
+      expect(frame).toContain("OpenCode Go");
+      expect(frame).toContain("MODEL");
+      expect(frame).toContain("42%");
+      expect(frame).toContain("OpenCode Zen budgets");
+      expect(frame).toContain("GitHub Copilot");
+      expect(frame).toContain("Premium 35% used");
     } finally {
       await view.dispose();
     }

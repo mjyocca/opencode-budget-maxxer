@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { validateGoCredentials, openGoDashboard } from "@/lib/setup/go-setup";
+import { validateGoCredentials } from "@/lib/setup/go-setup";
 
 const VALID_USAGE = {
   usage: {
@@ -76,12 +76,5 @@ describe("validateGoCredentials", () => {
     const result = await validateGoCredentials("fixture-key");
     expect(result.valid).toBe(false);
     expect(result.error).toContain("usage meters");
-  });
-});
-
-describe("openGoDashboard", () => {
-  it("returns url regardless of platform", async () => {
-    const result = await openGoDashboard();
-    expect(result.url).toBe("https://opencode.ai/console/go");
   });
 });
