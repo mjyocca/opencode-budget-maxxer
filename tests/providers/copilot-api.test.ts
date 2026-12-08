@@ -100,5 +100,7 @@ describe("queryCopilotUsage", () => {
     expect(result.data!.premiumInteractions!.entitlement).toBe(2400);
     expect(result.data!.premiumInteractions!.percent_remaining).toBe(53.8);
     expect(result.data!.organizations).toContain("my-org");
+    expect(result.data!.chat).not.toHaveProperty("quota_remaining");
+    expect(result.data!.chat).not.toHaveProperty("overage_permitted");
   });
 });

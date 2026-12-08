@@ -4,12 +4,13 @@ import { Plugin } from "@opencode/plugin/tui";
 import { createSignal } from "solid-js";
 import { PLUGIN_ID } from "./lib/core/constants.ts";
 import {
+  getProviderDescriptor,
   parseProviderArgument,
   PROVIDER_IDS,
   PROVIDER_LABELS,
   type ProviderID,
 } from "./lib/core/providers.ts";
-import type { BudgetSnapshot, ProviderState } from "./rpc.ts";
+import type { BudgetSnapshot, ServerProviderState } from "./rpc.ts";
 import { BudgetRpc } from "./rpc.ts";
 import { BudgetMeterView } from "./tui/BudgetMeterView.tsx";
 import { fetchZenLimitsWithNullRetry } from "./tui/zen-budget-loader.ts";
@@ -141,7 +142,9 @@ export default Plugin.define({
               (routeNow.type !== "session" || routeNow.sessionID !== route.sessionID)) return;
 
             const statusFor = (providerID: ProviderID) => {
-              if (providerID === "opencode") return zenStatus;
+              const descriptor = getProviderDescriptor(providerID);
+              if (descriptor.quotaKind === "workspace-budgets") return zenStatus;
+              if (descriptor.source !== "server-poll") return "Status unavailable";
               if (!snapshot) return sessionID
                 ? "Could not check status"
                 : "Open a session to check status";
@@ -153,7 +156,7 @@ export default Plugin.define({
               options: PROVIDER_IDS.map(providerID => ({
                 title: `${PROVIDER_LABELS[providerID]} · ${statusFor(providerID)}`,
                 value: providerID,
-                description: setupHint(providerID),
+                description: getProviderDescriptor(providerID).setupHint,
               })),
             });
             if (!selected) return;
@@ -163,7 +166,7 @@ export default Plugin.define({
               (currentRoute.type !== "session" || currentRoute.sessionID !== route.sessionID)) return;
             await context.ui.dialog.alert({
               title: `${PROVIDER_LABELS[selected]} setup`,
-              message: `Status: ${statusFor(selected)}\n\n${setupInstructions(selected)}`,
+              message: `Status: ${statusFor(selected)}\n\n${getProviderDescriptor(selected).setupInstructions}`,
             });
           },
         },
@@ -182,33 +185,11 @@ export default Plugin.define({
   },
 });
 
-function describeProviderStatus(state: ProviderState): string {
+function describeProviderStatus(state: ServerProviderState): string {
   if (state.status === "loading") return "Checking";
   if (state.status === "unconfigured") return "Not configured";
   if (state.status === "error") {
     return state.data ? "Configured · refresh failed" : "Could not check";
   }
   return state.stale ? "Configured · stale" : "Configured";
-}
-
-function setupHint(providerID: ProviderID): string {
-  switch (providerID) {
-    case "opencode-go":
-      return "Connect OpenCode or configure a server API key.";
-    case "opencode":
-      return "Connect OpenCode; workspace budgets are required.";
-    case "copilot":
-      return "Connect GitHub Copilot (preferred), or configure a PAT in the server environment.";
-  }
-}
-
-function setupInstructions(providerID: ProviderID): string {
-  switch (providerID) {
-    case "opencode-go":
-      return "Use /connect to connect your OpenCode account, or set OPENCODE_API_KEY in the OpenCode server environment. Budget Maxxer does not collect or store credentials.";
-    case "opencode":
-      return "Use /connect to connect your OpenCode account. Zen budgets appear when budgets are configured for that workspace.";
-    case "copilot":
-      return "Use /connect to connect GitHub Copilot (preferred). For a PAT fallback on the shared service, set the token in the service environment with `opencode service set env COPILOT_TOKEN \"$COPILOT_TOKEN\"`, then run `opencode service restart`. The copilotTokenEnv plugin option selects which supported variable name to prefer. This stores the token in local service configuration; treat it as sensitive. Budget Maxxer does not collect or store credentials.";
-  }
 }

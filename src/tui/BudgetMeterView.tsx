@@ -5,15 +5,14 @@ import { usePlugin } from "@opencode/plugin/tui";
 import { createMemo, createRenderEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Accessor } from "solid-js";
 import {
+  getProviderDescriptor,
   normalizeProviderID,
   PROVIDER_IDS,
   PROVIDER_LABELS,
   type ProviderID,
 } from "../lib/core/providers.ts";
-import type { BudgetSnapshot, ProviderState } from "../rpc.ts";
+import type { BudgetSnapshot, ServerProviderState } from "../rpc.ts";
 import { BudgetRpc } from "../rpc.ts";
-import type { GoRateLimit } from "../providers/opencode-go/go.types.ts";
-import type { CopilotUsage } from "../providers/copilot/copilot.types.ts";
 import {
   renderGoQuota,
   renderZenBudgets,
@@ -138,7 +137,7 @@ export function BudgetMeterView(props: {
       ? normalizeProviderID(value.override)
       : selectedModelProvider();
   });
-  const selectedProvider = createMemo<ProviderState | undefined>(() => {
+  const selectedProvider = createMemo<ServerProviderState | undefined>(() => {
     const providerID = selectedProviderID();
     return providerID
       ? snapshot()?.providers.find(provider => provider.providerID === providerID)
@@ -168,7 +167,7 @@ export function BudgetMeterView(props: {
               fallback={<text fg={context.theme.text.muted}>Select a supported model or use /budget:show.</text>}
             >
               {(providerID: ProviderID) => (
-                providerID === "opencode"
+                getProviderDescriptor(providerID).quotaKind === "workspace-budgets"
                   ? <ZenBudgetView />
                   : (
                     <Show when={selectedProvider()} fallback={
@@ -176,27 +175,8 @@ export function BudgetMeterView(props: {
                         {`${PROVIDER_LABELS[providerID]} quota is not available yet.`}
                       </text>
                     }>
-                      {(provider: Accessor<ProviderState>) => (
-                        <Show
-                          when={provider().data}
-                          fallback={
-                            <text fg={context.theme.text.muted}>
-                              {provider().status === "loading"
-                                ? `Loading ${PROVIDER_LABELS[providerID]} quota…`
-                                : provider().status === "unconfigured"
-                                  ? `${PROVIDER_LABELS[providerID]} is not configured.`
-                                  : provider().error ?? `${PROVIDER_LABELS[providerID]} quota unavailable.`}
-                            </text>
-                          }
-                        >
-                          {(data: Accessor<unknown>) => {
-                            if (providerID === "opencode-go") {
-                              return renderGoQuota(data() as GoRateLimit, context.theme);
-                            }
-                            return renderCopilotQuota(data() as CopilotUsage, context.theme);
-                          }}
-                        </Show>
-                      )}
+                      {(provider: Accessor<ServerProviderState>) =>
+                        renderServerProviderState(provider(), context.theme)}
                     </Show>
                   )
               )}
@@ -374,10 +354,11 @@ export function ProviderOverview(props: {
   const zen = useZenBudgetData();
   const visibleProviderIDs = createMemo(() =>
     PROVIDER_IDS.filter(providerID => {
-      if (providerID === "opencode") {
+      if (getProviderDescriptor(providerID).quotaKind === "workspace-budgets") {
         return !zen.loaded() || Boolean(zen.error()) || zen.accountAvailable();
       }
 
+      if (getProviderDescriptor(providerID).source !== "server-poll") return true;
       const provider = props.snapshot()?.providers.find(item => item.providerID === providerID);
       return !provider || provider.status !== "unconfigured";
     }),
@@ -398,7 +379,9 @@ export function ProviderOverview(props: {
   };
 
   const providerSummary = (providerID: ProviderID) => {
-    if (providerID === "opencode") return zenSummary();
+    if (getProviderDescriptor(providerID).quotaKind === "workspace-budgets") {
+      return zenSummary();
+    }
 
     const provider = props.snapshot()?.providers.find(item => item.providerID === providerID);
     if (!provider) return "Quota data unavailable";
@@ -408,26 +391,7 @@ export function ProviderOverview(props: {
       return provider.error ?? "Quota unavailable";
     }
 
-    let summary: string;
-    if (providerID === "opencode-go") {
-      const data = provider.data as GoRateLimit;
-      const windows: string[] = [];
-      if (data.rolling5h) windows.push(`5h ${Math.round(Math.min(100, Math.max(0, data.rolling5h.usagePercent)))}%`);
-      if (data.weekly) windows.push(`week ${Math.round(Math.min(100, Math.max(0, data.weekly.usagePercent)))}%`);
-      if (data.monthly) windows.push(`month ${Math.round(Math.min(100, Math.max(0, data.monthly.usagePercent)))}%`);
-      summary = windows.length > 0 ? windows.join(" · ") : "No quota windows";
-    } else {
-      const data = provider.data as CopilotUsage;
-      if (data.unlimited) {
-        summary = "Unlimited";
-      } else if (data.premiumInteractions) {
-        const remaining = Math.min(100, Math.max(0, data.premiumInteractions.percent_remaining));
-        summary = `Premium ${Math.round(100 - remaining)}% used · ${data.premiumInteractions.remaining} left`;
-      } else {
-        summary = "Premium quota unavailable";
-      }
-    }
-
+    const summary = summarizeServerProvider(provider);
     return provider.stale ? `${summary} · stale` : summary;
   };
 
@@ -459,4 +423,69 @@ export function ProviderOverview(props: {
       </Show>
     </box>
   );
+}
+
+function providerUnavailableMessage(provider: ServerProviderState): string {
+  const label = PROVIDER_LABELS[provider.providerID];
+  if (provider.status === "loading") return `Loading ${label} quota…`;
+  if (provider.status === "unconfigured") return `${label} is not configured.`;
+  return provider.error ?? `${label} quota unavailable.`;
+}
+
+function renderServerProviderState(
+  provider: ServerProviderState,
+  theme: Parameters<typeof renderGoQuota>[1],
+) {
+  switch (provider.providerID) {
+    case "opencode-go":
+      return provider.data
+        ? renderGoQuota(provider.data, theme)
+        : <text fg={theme.text.muted}>{providerUnavailableMessage(provider)}</text>;
+    case "copilot":
+      return provider.data
+        ? renderCopilotQuota(provider.data, theme)
+        : <text fg={theme.text.muted}>{providerUnavailableMessage(provider)}</text>;
+    default:
+      return assertNever(provider);
+  }
+}
+
+function summarizeServerProvider(provider: ServerProviderState): string {
+  switch (provider.providerID) {
+    case "opencode-go": {
+      const windows: string[] = [];
+      if (provider.data?.rolling5h) {
+        windows.push(
+          `5h ${Math.round(Math.min(100, Math.max(0, provider.data.rolling5h.usagePercent)))}%`,
+        );
+      }
+      if (provider.data?.weekly) {
+        windows.push(
+          `week ${Math.round(Math.min(100, Math.max(0, provider.data.weekly.usagePercent)))}%`,
+        );
+      }
+      if (provider.data?.monthly) {
+        windows.push(
+          `month ${Math.round(Math.min(100, Math.max(0, provider.data.monthly.usagePercent)))}%`,
+        );
+      }
+      return windows.length > 0 ? windows.join(" · ") : "No quota windows";
+    }
+    case "copilot":
+      if (provider.data?.unlimited) return "Unlimited";
+      if (provider.data?.premiumInteractions) {
+        const remaining = Math.min(
+          100,
+          Math.max(0, provider.data.premiumInteractions.percent_remaining),
+        );
+        return `Premium ${Math.round(100 - remaining)}% used · ${provider.data.premiumInteractions.remaining} left`;
+      }
+      return "Premium quota unavailable";
+    default:
+      return assertNever(provider);
+  }
+}
+
+function assertNever(value: never): never {
+  throw new Error("Unhandled server provider state");
 }

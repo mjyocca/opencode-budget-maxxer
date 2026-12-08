@@ -87,11 +87,11 @@ function parseSnapshot(raw: unknown): CopilotQuotaSnapshot | null {
   return {
     entitlement: entitlement ?? 0,
     remaining: remaining ?? quotaRemaining ?? 0,
-    quota_remaining: quotaRemaining ?? undefined,
     percent_remaining: percentRemaining ?? (unlimited ? 100 : 0),
     unlimited,
-    has_quota: hasQuota,
-    overage_permitted: overagePermitted,
+    ...(quotaRemaining === null ? {} : { quota_remaining: quotaRemaining }),
+    ...(hasQuota === undefined ? {} : { has_quota: hasQuota }),
+    ...(overagePermitted === undefined ? {} : { overage_permitted: overagePermitted }),
   };
 }
 

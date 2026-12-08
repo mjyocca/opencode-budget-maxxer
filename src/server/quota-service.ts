@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto";
 import type { Plugin } from "@opencode/plugin";
 import {
-  PROVIDER_IDS,
+  SERVER_PROVIDER_IDS,
   isProviderID,
+  isServerProviderID,
   type ProviderID,
+  type ServerProviderID,
 } from "../lib/core/providers.ts";
 import type {
   BudgetSnapshot,
   OverrideResult,
-  ProviderState,
   ProviderStatus,
-  QuotaData,
   RefreshResult,
+  ServerProviderQuotaData,
+  ServerProviderState,
 } from "../rpc.ts";
 import type { ProviderResult } from "../lib/provider/result-helpers.ts";
 import { queryGoRateLimit } from "../providers/opencode-go/go.api.ts";
@@ -34,10 +36,12 @@ interface FetchOptions {
   signal: AbortSignal;
 }
 
-export interface QuotaFetchers {
-  "opencode-go": (apiKey: string, opts: FetchOptions) => Promise<ProviderResult<QuotaData>>;
-  copilot: (token: string, opts: FetchOptions) => Promise<ProviderResult<QuotaData>>;
-}
+export type QuotaFetchers = {
+  [ID in ServerProviderID]: (
+    credential: string,
+    opts: FetchOptions,
+  ) => Promise<ProviderResult<ServerProviderQuotaData<ID>>>;
+};
 
 export interface QuotaServiceOptions {
   storage: Plugin.Context["storage"];
@@ -71,11 +75,10 @@ const LEGACY_IMPORT_KEY = "legacy-import:v1";
 const DEFAULT_POLL_MS = 15_000;
 const MAX_POLL_MS = 60_000;
 const DEFAULT_FETCH_TIMEOUT_MS = 8_000;
-const SERVER_POLLED_PROVIDER_IDS = ["opencode-go", "copilot"] as const satisfies readonly ProviderID[];
 
-interface ProviderRuntime {
+interface ProviderRuntime<ID extends ServerProviderID = ServerProviderID> {
   status: ProviderStatus;
-  data: QuotaData | null;
+  data: ServerProviderQuotaData<ID> | null;
   updatedAt: number | null;
   error: string | null;
   failures: number;
@@ -84,6 +87,10 @@ interface ProviderRuntime {
   controller: AbortController | null;
   inflight: Promise<void> | null;
 }
+
+type ProviderRuntimeMap = {
+  [ID in ServerProviderID]: ProviderRuntime<ID>;
+};
 
 /** Redacts credential-shaped substrings before an error reaches RPC or logs. */
 function sanitizeError(message: string): string {
@@ -121,8 +128,8 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
   };
 
   const states = Object.fromEntries(
-    PROVIDER_IDS.map(id => [id, {
-      status: id === "opencode" ? "unconfigured" : "loading",
+    SERVER_PROVIDER_IDS.map(id => [id, {
+      status: "loading",
       data: null,
       updatedAt: null,
       error: null,
@@ -132,7 +139,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
       controller: null,
       inflight: null,
     } satisfies ProviderRuntime]),
-  ) as Record<ProviderID, ProviderRuntime>;
+  ) as ProviderRuntimeMap;
 
   let overrides: Record<string, ProviderID> = {};
   let revision = 0;
@@ -140,6 +147,10 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
   let startPromise: Promise<void> | null = null;
   let writeQueue: Promise<void> = Promise.resolve();
   const listeners = new Set<(revision: number) => void>();
+
+  function stateFor<ID extends ServerProviderID>(id: ID): ProviderRuntime<ID> {
+    return states[id] as ProviderRuntime<ID>;
+  }
 
   function changed() {
     revision += 1;
@@ -157,7 +168,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
    * refreshing it on an identical poll must not broadcast an invalidation and
    * force every client to re-render.
    */
-  function visibleState(state: ProviderRuntime) {
+  function visibleState<ID extends ServerProviderID>(state: ProviderRuntime<ID>) {
     return JSON.stringify([state.status, state.error, state.data]);
   }
 
@@ -169,13 +180,19 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     return result;
   }
 
-  async function resolveCredentialValue(id: Exclude<ProviderID, "opencode">): Promise<string | null> {
-    if (id === "copilot") return credentials.copilot();
-    return credentials.goApiKey();
+  async function resolveCredentialValue(id: ServerProviderID): Promise<string | null> {
+    switch (id) {
+      case "opencode-go":
+        return credentials.goApiKey();
+      case "copilot":
+        return credentials.copilot();
+      default:
+        return assertNever(id);
+    }
   }
 
-  function schedule(id: ProviderID) {
-    const state = states[id];
+  function schedule<ID extends ServerProviderID>(id: ID) {
+    const state = stateFor(id);
     if (disposed) return;
     const delay = Math.min(MAX_POLL_MS, pollIntervalMs * 2 ** Math.min(state.failures, 2));
     state.timer = setTimeout(() => {
@@ -184,13 +201,12 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     }, delay);
   }
 
-  async function cycle(id: ProviderID): Promise<void> {
-    const state = states[id];
+  async function cycle<ID extends ServerProviderID>(id: ID): Promise<void> {
+    const state = stateFor(id);
     if (disposed) return;
     if (state.inflight) return state.inflight;
     const run = (async () => {
       try {
-        if (id === "opencode") return;
         const credential = await resolveCredentialValue(id);
         if (disposed) return;
         const nextFingerprint = credential ? fingerprint(credential) : null;
@@ -215,9 +231,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
         const controller = new AbortController();
         state.controller = controller;
         const opts: FetchOptions = { timeoutMs: fetchTimeoutMs, signal: controller.signal };
-        const result = id === "copilot"
-          ? await fetchers.copilot(credential, opts)
-          : await fetchers["opencode-go"](credential, opts);
+        const result = await fetchers[id](credential, opts);
         state.controller = null;
         if (disposed) return;
         const before = visibleState(state);
@@ -253,8 +267,21 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     return run;
   }
 
-  function providerState(id: ProviderID): ProviderState {
-    const state = states[id];
+  function providerState(id: ServerProviderID): ServerProviderState {
+    switch (id) {
+      case "opencode-go":
+        return stateSnapshot(id, stateFor(id));
+      case "copilot":
+        return stateSnapshot(id, stateFor(id));
+      default:
+        return assertNever(id);
+    }
+  }
+
+  function stateSnapshot<ID extends ServerProviderID>(
+    id: ID,
+    state: ProviderRuntime<ID>,
+  ) {
     const ageStale = state.updatedAt !== null && now() - state.updatedAt > pollIntervalMs * 2;
     return {
       providerID: id,
@@ -264,6 +291,10 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
       error: state.error,
       data: state.data,
     };
+  }
+
+  function assertNever(value: never): never {
+    throw new Error(`Unhandled provider state: ${String(value)}`);
   }
 
   async function initialize(): Promise<void> {
@@ -301,7 +332,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     if (disposed) return;
     overrides = nextOverrides;
     changed();
-    for (const id of SERVER_POLLED_PROVIDER_IDS) void cycle(id);
+    for (const id of SERVER_PROVIDER_IDS) void cycle(id);
   }
 
   function start(): Promise<void> {
@@ -319,7 +350,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
         revision,
         sessionID,
         override: overrides[sessionID] ?? null,
-        providers: PROVIDER_IDS.map(providerState),
+        providers: SERVER_PROVIDER_IDS.map(providerState),
       };
     },
 
@@ -357,8 +388,8 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
         throw new Error(`Unknown provider: ${providerID}`);
       }
       const targets = providerID
-        ? providerID === "opencode" ? [] : [providerID]
-        : [...SERVER_POLLED_PROVIDER_IDS];
+        ? isServerProviderID(providerID) ? [providerID] : []
+        : [...SERVER_PROVIDER_IDS];
       // Deduplicate: await an in-flight poll instead of starting a second one.
       await Promise.all(targets.map(id => states[id].inflight ?? cycle(id)));
       return { revision };
@@ -372,14 +403,14 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     async dispose() {
       if (disposed) return;
       disposed = true;
-      for (const id of PROVIDER_IDS) {
+      for (const id of SERVER_PROVIDER_IDS) {
         const state = states[id];
         if (state.timer) clearTimeout(state.timer);
         state.timer = null;
         state.controller?.abort();
       }
       await Promise.allSettled(
-        SERVER_POLLED_PROVIDER_IDS.map(id => states[id].inflight).filter(Boolean),
+        SERVER_PROVIDER_IDS.map(id => states[id].inflight).filter(Boolean),
       );
       if (startPromise) await Promise.allSettled([startPromise]);
       await writeQueue;

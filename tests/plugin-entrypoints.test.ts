@@ -10,6 +10,7 @@ import tui from "../src/tui.tsx";
 import { ProviderOverview } from "../src/tui/BudgetMeterView.tsx";
 import { BudgetRpc } from "../src/rpc.ts";
 import { PLUGIN_ID } from "../src/lib/core/constants.ts";
+import { SERVER_PROVIDER_IDS } from "../src/lib/core/providers.ts";
 
 describe("V2 entrypoints", () => {
   it("defines a stable server plugin", () => {
@@ -151,6 +152,37 @@ describe("V2 entrypoints", () => {
       "refresh",
     ]);
     expect(Object.keys(BudgetRpc.events)).toEqual(["updated"]);
+  });
+
+  it("uses discriminated server states with provider-specific quota schemas", () => {
+    const output = BudgetRpc.methods.getSnapshot.output as {
+      properties: {
+        providers: {
+          items: {
+            oneOf: Array<{
+              properties: {
+                providerID: { const: string };
+                data: {
+                  anyOf: Array<{
+                    properties?: Record<string, unknown>;
+                    additionalProperties?: boolean;
+                  }>;
+                };
+              };
+            }>;
+          };
+        };
+      };
+    };
+    const states = output.properties.providers.items.oneOf;
+
+    expect(states.map(state => state.properties.providerID.const)).toEqual(SERVER_PROVIDER_IDS);
+    const go = states.find(state => state.properties.providerID.const === "opencode-go");
+    const copilot = states.find(state => state.properties.providerID.const === "copilot");
+    expect(go?.properties.data.anyOf[0]!.properties).toHaveProperty("rolling5h");
+    expect(copilot?.properties.data.anyOf[0]!.properties).toHaveProperty("premiumInteractions");
+    expect(states.every(state => state.properties.data.anyOf[0]!.additionalProperties === false))
+      .toBe(true);
   });
 
   it("renders the quota view with the host UI runtime", async () => {

@@ -48,6 +48,12 @@ The TUI must not import credential discovery, provider factories, polling, or
 server filesystem state. Shared provider labels and aliases should be lightweight
 data, not an import path that initializes server implementations.
 
+`src/lib/core/providers.ts` is the shared provider catalog for canonical IDs,
+aliases, display/setup metadata, quota kind, and data source. RPC snapshots contain
+discriminated states only for server-polled providers; TUI-owned workspace budgets
+remain direct usage-limits reads and are not represented as server `unconfigured`
+states.
+
 Keep fresh quota state in server memory and ordinary persistent preferences in
 plugin storage. Verify storage scope and concurrency before choosing keys.
 Storage is not an assumed secure credential vault.
