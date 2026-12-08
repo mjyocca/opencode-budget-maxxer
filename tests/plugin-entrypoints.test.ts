@@ -222,7 +222,13 @@ describe("V2 entrypoints", () => {
       await view.flush();
       await view.renderOnce();
       expect(mockRpc.getSnapshot).toHaveBeenCalled();
-      expect(view.captureCharFrame()).toContain("Budget Maxxer");
+      const lines = view.captureCharFrame().split("\n").map(line => line.trim());
+      const title = lines.findIndex(line => line === "Budget Maxxer");
+      const modeHint = lines.findIndex(line => line.startsWith("Current ·"));
+      const content = lines.findIndex(line => line.includes("Loading quota data"));
+      expect(title).toBeGreaterThanOrEqual(0);
+      expect(modeHint).toBe(title + 1);
+      expect(content).toBe(modeHint + 2);
     } finally {
       await view.dispose();
     }
@@ -465,6 +471,84 @@ describe("V2 entrypoints", () => {
       expect(frame).toContain("OpenCode Zen budgets");
       expect(frame).toContain("GitHub Copilot");
       expect(frame).toContain("Premium 35% used");
+    } finally {
+      await view.dispose();
+    }
+  });
+
+  it("hides providers whose quota credentials are unconfigured", async () => {
+    const snapshot = {
+      revision: 1,
+      sessionID: "overview-session",
+      override: null,
+      providers: [
+        {
+          providerID: "opencode-go",
+          status: "ok",
+          updatedAt: 1,
+          stale: false,
+          error: null,
+          data: {
+            rolling5h: { usagePercent: 42, resetInSec: 1800, limited: false },
+            weekly: null,
+            monthly: null,
+          },
+        },
+        {
+          providerID: "copilot",
+          status: "unconfigured",
+          updatedAt: null,
+          stale: false,
+          error: null,
+          data: null,
+        },
+      ],
+    };
+    const context = {
+      theme: {
+        text: {
+          base: "#ffffff",
+          muted: "#888888",
+          feedback: {
+            success: { base: "#00ff00" as never },
+            warning: { base: "#ffff00" as never },
+            error: { base: "#ff0000" as never },
+          },
+        },
+      },
+      location: { directory: "/test" },
+      data: {
+        on: vi.fn().mockReturnValue(() => {}),
+        location: { default: () => ({ directory: "/test" }) },
+      },
+      client: {
+        experimental: {
+          usage: {
+            limits: vi.fn().mockResolvedValue({ data: null }),
+          },
+        },
+      },
+    } as unknown as Tui.Context;
+    const [snapshotAccessor] = createSignal(snapshot as never);
+
+    const view = await testRender(
+      () => createComponent(PluginContextProvider, {
+        value: context,
+        get children() {
+          return createComponent(ProviderOverview, {
+            snapshot: snapshotAccessor,
+            modelProvider: () => "opencode-go",
+          });
+        },
+      }),
+      { width: 80, height: 10 },
+    );
+    try {
+      await view.flush();
+      await view.renderOnce();
+      const frame = view.captureCharFrame();
+      expect(frame).toContain("OpenCode Go");
+      expect(frame).not.toContain("GitHub Copilot");
     } finally {
       await view.dispose();
     }

@@ -153,57 +153,59 @@ export function BudgetMeterView(props: {
       <text attributes={TextAttributes.DIM} fg={context.theme.text.muted}>
         {props.overviewMode?.() ? "Overview · Ctrl+Alt+O current" : "Current · Ctrl+Alt+O overview"}
       </text>
-      <Show when={error() && !snapshot()} fallback={<box height={0}></box>}>
-        <text fg={context.theme.text.feedback.error.base}>{`Quota request failed: ${error()}`}</text>
-      </Show>
-      <Show when={!snapshot() && !error()} fallback={<box height={0}></box>}>
-        <text fg={context.theme.text.muted}>Loading quota data…</text>
-      </Show>
-      <Show when={snapshot()} fallback={<box height={0}></box>}>
-        <Show when={props.overviewMode?.()} fallback={
-          <Show
-            keyed
-            when={selectedProviderID()}
-            fallback={<text fg={context.theme.text.muted}>Select a supported model or use /budget:show.</text>}
-          >
-            {(providerID: ProviderID) => (
-              providerID === "opencode"
-                ? <ZenBudgetView />
-                : (
-                  <Show when={selectedProvider()} fallback={
-                    <text fg={context.theme.text.muted}>
-                      {`${PROVIDER_LABELS[providerID]} quota is not available yet.`}
-                    </text>
-                  }>
-                    {(provider: Accessor<ProviderState>) => (
-                      <Show
-                        when={provider().data}
-                        fallback={
-                          <text fg={context.theme.text.muted}>
-                            {provider().status === "loading"
-                              ? `Loading ${PROVIDER_LABELS[providerID]} quota…`
-                              : provider().status === "unconfigured"
-                                ? `${PROVIDER_LABELS[providerID]} is not configured.`
-                                : provider().error ?? `${PROVIDER_LABELS[providerID]} quota unavailable.`}
-                          </text>
-                        }
-                      >
-                        {(data: Accessor<unknown>) => {
-                          if (providerID === "opencode-go") {
-                            return renderGoQuota(data() as GoRateLimit, context.theme);
-                          }
-                          return renderCopilotQuota(data() as CopilotUsage, context.theme);
-                        }}
-                      </Show>
-                    )}
-                  </Show>
-                )
-            )}
-          </Show>
-        }>
-          <ProviderOverview snapshot={snapshot} modelProvider={selectedModelProvider} />
+      <box flexDirection="column" marginTop={1}>
+        <Show when={error() && !snapshot()} fallback={<box height={0}></box>}>
+          <text fg={context.theme.text.feedback.error.base}>{`Quota request failed: ${error()}`}</text>
         </Show>
-      </Show>
+        <Show when={!snapshot() && !error()} fallback={<box height={0}></box>}>
+          <text fg={context.theme.text.muted}>Loading quota data…</text>
+        </Show>
+        <Show when={snapshot()} fallback={<box height={0}></box>}>
+          <Show when={props.overviewMode?.()} fallback={
+            <Show
+              keyed
+              when={selectedProviderID()}
+              fallback={<text fg={context.theme.text.muted}>Select a supported model or use /budget:show.</text>}
+            >
+              {(providerID: ProviderID) => (
+                providerID === "opencode"
+                  ? <ZenBudgetView />
+                  : (
+                    <Show when={selectedProvider()} fallback={
+                      <text fg={context.theme.text.muted}>
+                        {`${PROVIDER_LABELS[providerID]} quota is not available yet.`}
+                      </text>
+                    }>
+                      {(provider: Accessor<ProviderState>) => (
+                        <Show
+                          when={provider().data}
+                          fallback={
+                            <text fg={context.theme.text.muted}>
+                              {provider().status === "loading"
+                                ? `Loading ${PROVIDER_LABELS[providerID]} quota…`
+                                : provider().status === "unconfigured"
+                                  ? `${PROVIDER_LABELS[providerID]} is not configured.`
+                                  : provider().error ?? `${PROVIDER_LABELS[providerID]} quota unavailable.`}
+                            </text>
+                          }
+                        >
+                          {(data: Accessor<unknown>) => {
+                            if (providerID === "opencode-go") {
+                              return renderGoQuota(data() as GoRateLimit, context.theme);
+                            }
+                            return renderCopilotQuota(data() as CopilotUsage, context.theme);
+                          }}
+                        </Show>
+                      )}
+                    </Show>
+                  )
+              )}
+            </Show>
+          }>
+            <ProviderOverview snapshot={snapshot} modelProvider={selectedModelProvider} />
+          </Show>
+        </Show>
+      </box>
     </box>
   );
 }
@@ -370,6 +372,16 @@ export function ProviderOverview(props: {
 }) {
   const context = usePlugin();
   const zen = useZenBudgetData();
+  const visibleProviderIDs = createMemo(() =>
+    PROVIDER_IDS.filter(providerID => {
+      if (providerID === "opencode") {
+        return !zen.loaded() || Boolean(zen.error()) || zen.accountAvailable();
+      }
+
+      const provider = props.snapshot()?.providers.find(item => item.providerID === providerID);
+      return !provider || provider.status !== "unconfigured";
+    }),
+  );
 
   const zenSummary = () => {
     if (zen.error()) return "Could not load budgets";
@@ -421,25 +433,30 @@ export function ProviderOverview(props: {
 
   return (
     <box flexDirection="column" gap={1}>
-      <For each={PROVIDER_IDS}>
-        {providerID => {
-          const isModelProvider = () => props.modelProvider() === providerID;
-          const isPinnedProvider = () => props.snapshot()?.override === providerID;
-          return (
-            <box flexDirection="column">
-              <text
-                attributes={TextAttributes.BOLD}
-                fg={isModelProvider() ? context.theme.text.feedback.success.base : context.theme.text.base}
-              >
-                {PROVIDER_LABELS[providerID]}
-                {isModelProvider() ? " · MODEL" : ""}
-                {isPinnedProvider() ? " · PINNED" : ""}
-              </text>
-              <text fg={context.theme.text.muted}>{providerSummary(providerID)}</text>
-            </box>
-          );
-        }}
-      </For>
+      <Show
+        when={visibleProviderIDs().length > 0}
+        fallback={<text fg={context.theme.text.muted}>No configured providers · use /budget:setup</text>}
+      >
+        <For each={visibleProviderIDs()}>
+          {providerID => {
+            const isModelProvider = () => props.modelProvider() === providerID;
+            const isPinnedProvider = () => props.snapshot()?.override === providerID;
+            return (
+              <box flexDirection="column">
+                <text
+                  attributes={TextAttributes.BOLD}
+                  fg={isModelProvider() ? context.theme.text.feedback.success.base : context.theme.text.base}
+                >
+                  {PROVIDER_LABELS[providerID]}
+                  {isModelProvider() ? " · MODEL" : ""}
+                  {isPinnedProvider() ? " · PINNED" : ""}
+                </text>
+                <text fg={context.theme.text.muted}>{providerSummary(providerID)}</text>
+              </box>
+            );
+          }}
+        </For>
+      </Show>
     </box>
   );
 }
