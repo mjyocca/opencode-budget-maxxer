@@ -1,0 +1,346 @@
+import { createHash } from "node:crypto";
+import type { Plugin } from "@opencode/plugin";
+import {
+  PROVIDER_IDS,
+  isProviderID,
+  type ProviderID,
+} from "../lib/core/providers.ts";
+import type {
+  BudgetSnapshot,
+  OverrideResult,
+  ProviderState,
+  ProviderStatus,
+  QuotaData,
+  RefreshResult,
+} from "../rpc.ts";
+import type { ProviderResult } from "../lib/provider/result-helpers.ts";
+import { queryGoRateLimit } from "../providers/opencode-go/go.api.ts";
+import { fetchCopilotUsage } from "../providers/copilot/copilot.fetch.ts";
+import type { CredentialReader } from "./credentials.ts";
+import { readLegacyOverrides, type LegacyOverrides } from "./legacy-import.ts";
+
+export interface ServiceLogger {
+  debug(message: string): void;
+  warn(message: string): void;
+}
+
+const consoleLogger: ServiceLogger = {
+  debug: message => console.debug(`[budget-maxxer] ${message}`),
+  warn: message => console.warn(`[budget-maxxer] ${message}`),
+};
+
+interface FetchOptions {
+  timeoutMs: number;
+  signal: AbortSignal;
+}
+
+export interface QuotaFetchers {
+  "opencode-go": (apiKey: string, opts: FetchOptions) => Promise<ProviderResult<QuotaData>>;
+  copilot: (token: string, opts: FetchOptions) => Promise<ProviderResult<QuotaData>>;
+}
+
+export interface QuotaServiceOptions {
+  storage: Plugin.Context["storage"];
+  credentials: CredentialReader;
+  fetchers?: Partial<QuotaFetchers>;
+  logger?: ServiceLogger;
+  now?: () => number;
+  pollIntervalMs?: number;
+  fetchTimeoutMs?: number;
+  legacyImport?: () => LegacyOverrides | null;
+}
+
+export interface QuotaService {
+  start(): Promise<void>;
+  getSnapshot(sessionID: string): BudgetSnapshot;
+  setOverride(sessionID: string, providerID: string | null): Promise<OverrideResult>;
+  refresh(providerID?: string): Promise<RefreshResult>;
+  subscribe(listener: (revision: number) => void): () => void;
+  dispose(): Promise<void>;
+}
+
+const OVERRIDES_KEY = "overrides:v1";
+const LEGACY_IMPORT_KEY = "legacy-import:v1";
+const DEFAULT_POLL_MS = 15_000;
+const MAX_POLL_MS = 60_000;
+const DEFAULT_FETCH_TIMEOUT_MS = 8_000;
+const SERVER_POLLED_PROVIDER_IDS = ["opencode-go", "copilot"] as const satisfies readonly ProviderID[];
+
+interface ProviderRuntime {
+  status: ProviderStatus;
+  data: QuotaData | null;
+  updatedAt: number | null;
+  error: string | null;
+  failures: number;
+  fingerprint: string | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  controller: AbortController | null;
+  inflight: Promise<void> | null;
+}
+
+/** Redacts credential-shaped substrings before an error reaches RPC or logs. */
+function sanitizeError(message: string): string {
+  return message
+    .replace(/Fe26\.2\*\*[^\s"']*/g, "[redacted]")
+    .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, "Bearer [redacted]")
+    .replace(/\b(?:github_pat_|ghp_|gho_)[A-Za-z0-9_]+/g, "[redacted]")
+    .slice(0, 300);
+}
+
+function fingerprint(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+/**
+ * Server-owned quota state. One instance per plugin location; per-location
+ * polling is intentional (credentials and sessions are location-scoped).
+ * Snapshots live in memory; only durable overrides touch ctx.storage.
+ */
+export function createQuotaService(options: QuotaServiceOptions): QuotaService {
+  const {
+    storage,
+    credentials,
+    logger = consoleLogger,
+    now = Date.now,
+    pollIntervalMs = DEFAULT_POLL_MS,
+    fetchTimeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+    legacyImport = readLegacyOverrides,
+  } = options;
+
+  const fetchers: QuotaFetchers = {
+    "opencode-go": (apiKey, opts) => queryGoRateLimit(apiKey, opts),
+    copilot: (token, opts) => fetchCopilotUsage(token, opts),
+    ...options.fetchers,
+  };
+
+  const states = Object.fromEntries(
+    PROVIDER_IDS.map(id => [id, {
+      status: id === "opencode" ? "unconfigured" : "loading",
+      data: null,
+      updatedAt: null,
+      error: null,
+      failures: 0,
+      fingerprint: null,
+      timer: null,
+      controller: null,
+      inflight: null,
+    } satisfies ProviderRuntime]),
+  ) as Record<ProviderID, ProviderRuntime>;
+
+  let overrides: Record<string, ProviderID> = {};
+  let revision = 0;
+  let disposed = false;
+  let started = false;
+  let writeQueue: Promise<void> = Promise.resolve();
+  const listeners = new Set<(revision: number) => void>();
+
+  function changed() {
+    revision += 1;
+    for (const listener of listeners) {
+      try {
+        listener(revision);
+      } catch (err) {
+        logger.warn(`subscriber failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  function persistOverrides(): Promise<void> {
+    const snapshot = { ...overrides };
+    writeQueue = writeQueue
+      .then(() => storage.set(OVERRIDES_KEY, snapshot))
+      .catch(err => {
+        logger.warn(`override persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    return writeQueue;
+  }
+
+  async function resolveCredentialValue(id: Exclude<ProviderID, "opencode">): Promise<string | null> {
+    if (id === "copilot") return credentials.copilot();
+    return credentials.goApiKey();
+  }
+
+  function schedule(id: ProviderID) {
+    const state = states[id];
+    if (disposed) return;
+    const delay = Math.min(MAX_POLL_MS, pollIntervalMs * 2 ** Math.min(state.failures, 2));
+    state.timer = setTimeout(() => {
+      state.timer = null;
+      void cycle(id);
+    }, delay);
+  }
+
+  async function cycle(id: ProviderID): Promise<void> {
+    const state = states[id];
+    if (disposed) return;
+    if (state.inflight) return state.inflight;
+    const run = (async () => {
+      try {
+        if (id === "opencode") return;
+        const credential = await resolveCredentialValue(id);
+        if (disposed) return;
+        const nextFingerprint = credential ? fingerprint(credential) : null;
+        if (nextFingerprint !== state.fingerprint) {
+          // Account/credential change: never reuse the previous account's data.
+          state.fingerprint = nextFingerprint;
+          state.data = null;
+          state.updatedAt = null;
+          state.error = null;
+          state.failures = 0;
+          state.status = credential ? "loading" : "unconfigured";
+          changed();
+        }
+        if (!credential) {
+          if (state.status !== "unconfigured") {
+            state.status = "unconfigured";
+            state.error = null;
+            changed();
+          }
+          return;
+        }
+        if (state.status === "unconfigured" || !state.data) {
+          state.status = "loading";
+          changed();
+        }
+        const controller = new AbortController();
+        state.controller = controller;
+        const opts: FetchOptions = { timeoutMs: fetchTimeoutMs, signal: controller.signal };
+        const result = id === "copilot"
+          ? await fetchers.copilot(credential, opts)
+          : await fetchers["opencode-go"](credential, opts);
+        state.controller = null;
+        if (disposed) return;
+        if (result.attempted && result.data) {
+          state.data = result.data;
+          state.updatedAt = now();
+          state.status = "ok";
+          state.error = null;
+          state.failures = 0;
+        } else if (result.error) {
+          state.status = "error";
+          state.error = sanitizeError(result.error);
+          state.failures += 1;
+        } else {
+          state.status = "unconfigured";
+          state.error = null;
+        }
+        changed();
+      } catch (err) {
+        state.controller = null;
+        if (disposed) return;
+        state.status = "error";
+        state.error = sanitizeError(err instanceof Error ? err.message : String(err));
+        state.failures += 1;
+        changed();
+      } finally {
+        state.inflight = null;
+        schedule(id);
+      }
+    })();
+    state.inflight = run;
+    return run;
+  }
+
+  function providerState(id: ProviderID): ProviderState {
+    const state = states[id];
+    const ageStale = state.updatedAt !== null && now() - state.updatedAt > pollIntervalMs * 2;
+    return {
+      providerID: id,
+      status: state.status,
+      updatedAt: state.updatedAt,
+      stale: (state.status === "error" && state.data !== null) || ageStale,
+      error: state.error,
+      data: state.data,
+    };
+  }
+
+  return {
+    async start() {
+      if (started || disposed) return;
+      started = true;
+      const stored = await storage.get(OVERRIDES_KEY);
+      if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+        for (const [sessionID, value] of Object.entries(stored)) {
+          if (isProviderID(value)) overrides[sessionID] = value;
+        }
+      }
+      const marker = await storage.get(LEGACY_IMPORT_KEY);
+      if (!marker && !disposed) {
+        const legacy = legacyImport();
+        let importedCount = 0;
+        if (legacy) {
+          for (const [sessionID, provider] of Object.entries(legacy.imported)) {
+            if (!overrides[sessionID]) {
+              overrides[sessionID] = provider;
+              importedCount += 1;
+            }
+          }
+        }
+        await storage.set(LEGACY_IMPORT_KEY, {
+          at: now(),
+          imported: importedCount,
+          skipped: legacy?.skipped ?? 0,
+        });
+        if (importedCount > 0) await persistOverrides();
+        logger.debug(`legacy override import: ${importedCount} imported, ${legacy?.skipped ?? 0} skipped`);
+      }
+      if (disposed) return;
+      changed();
+      for (const id of SERVER_POLLED_PROVIDER_IDS) void cycle(id);
+    },
+
+    getSnapshot(sessionID) {
+      return {
+        revision,
+        sessionID,
+        override: overrides[sessionID] ?? null,
+        providers: PROVIDER_IDS.map(providerState),
+      };
+    },
+
+    async setOverride(sessionID, providerID) {
+      if (disposed) throw new Error("Quota service is disposed");
+      if (providerID !== null && !isProviderID(providerID)) {
+        throw new Error(`Unknown provider: ${providerID}`);
+      }
+      if (providerID === null) delete overrides[sessionID];
+      else overrides[sessionID] = providerID;
+      await persistOverrides();
+      changed();
+      return { revision, override: overrides[sessionID] ?? null };
+    },
+
+    async refresh(providerID) {
+      if (providerID !== undefined && !isProviderID(providerID)) {
+        throw new Error(`Unknown provider: ${providerID}`);
+      }
+      const targets = providerID
+        ? providerID === "opencode" ? [] : [providerID]
+        : [...SERVER_POLLED_PROVIDER_IDS];
+      // Deduplicate: await an in-flight poll instead of starting a second one.
+      await Promise.all(targets.map(id => states[id].inflight ?? cycle(id)));
+      return { revision };
+    },
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const id of PROVIDER_IDS) {
+        const state = states[id];
+        if (state.timer) clearTimeout(state.timer);
+        state.timer = null;
+        state.controller?.abort();
+      }
+      await Promise.allSettled(
+        SERVER_POLLED_PROVIDER_IDS.map(id => states[id].inflight).filter(Boolean),
+      );
+      await writeQueue;
+      listeners.clear();
+    },
+  };
+}

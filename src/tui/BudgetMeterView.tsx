@@ -1,118 +1,265 @@
 /** @jsxImportSource @opentui/solid */
 
-import type { TuiPluginApi } from "@opencode-ai/plugin/tui";
 import { TextAttributes } from "@opentui/core";
-import { Show, createSignal, createEffect, onCleanup } from "solid-js";
-import { readCache, getSessionState } from "@/cache";
+import { usePlugin } from "@opencode/plugin/tui";
+import { createMemo, createRenderEffect, createSignal, onCleanup, Show } from "solid-js";
+import type { Accessor } from "solid-js";
+import { normalizeProviderID, PROVIDER_LABELS, type ProviderID } from "../lib/core/providers.ts";
+import type { BudgetSnapshot, ProviderState } from "../rpc.ts";
+import { BudgetRpc } from "../rpc.ts";
+import type { GoRateLimit } from "../providers/opencode-go/go.types.ts";
+import type { CopilotUsage } from "../providers/copilot/copilot.types.ts";
 import {
-  renderGoSidebar,
-  renderZenSidebar,
-  renderCopilotSidebar,
-} from "./renderers/index.js";
-import type { GoRateLimit } from "@/providers/opencode-go/go.types";
-import type { ZenUsage } from "@/providers/opencode-zen/zen.types";
-import type { CopilotUsage } from "@/providers/copilot/copilot.types";
+  renderGoQuota,
+  renderZenBudgets,
+  renderCopilotQuota,
+  type ZenBudgetSummary,
+} from "./renderers.tsx";
 
-const READ_INTERVAL_MS = 3000;
+const REFRESH_INTERVAL_MS = 15_000;
+const ZEN_BUDGET_REFRESH_INTERVAL_MS = 60_000;
 
-export function BudgetMeterView(props: {
-  api: TuiPluginApi;
-  sessionID?: string;
-}) {
-  const theme = () => props.api.theme.current;
-  const [goData, setGoData] = createSignal<GoRateLimit | null>(null);
-  const [zenData, setZenData] = createSignal<ZenUsage | null>(null);
-  const [copilotData, setCopilotData] = createSignal<CopilotUsage | null>(null);
-  const [activeProvider, setActiveProvider] = createSignal<string | null>(null);
+export function BudgetMeterView(props: { sessionID: string }) {
+  const context = usePlugin();
+  const [snapshot, setSnapshot] = createSignal<BudgetSnapshot | null>(null);
+  const [error, setError] = createSignal<string | null>(null);
+  const [refreshTick, setRefreshTick] = createSignal(0);
+  const [connectionTick, setConnectionTick] = createSignal(0);
+  const selectedModelProvider = createMemo(() =>
+    normalizeProviderID(context.ui.model.current()?.providerID),
+  );
+  const location = context.location ?? context.data.location.default();
+  const rpc = context.client.rpc(BudgetRpc);
+  let latestRevision = -1;
 
-  async function refresh() {
-    const cache = readCache();
-    if (!cache) {
-      setGoData(null);
-      setZenData(null);
-      setCopilotData(null);
-      setActiveProvider(null);
-      return;
-    }
-
-    const goEntry = cache.entries.find((e) => e.provider === "opencode-go");
-    const zenEntry = cache.entries.find((e) => e.provider === "opencode");
-    const copilotEntry = cache.entries.find((e) => e.provider === "copilot");
-
-    setGoData((goEntry?.data as unknown as GoRateLimit) ?? null);
-    setZenData((zenEntry?.data as unknown as ZenUsage) ?? null);
-    setCopilotData((copilotEntry?.data as unknown as CopilotUsage) ?? null);
-
-    let provider: string | null = null;
-
-    if (props.sessionID) {
-      const sessionState = await getSessionState(props.sessionID);
-      provider = sessionState?.overrideProvider ?? sessionState?.activeProvider ?? null;
-    }
-
-    if (!provider && props.sessionID) {
-      try {
-        const msgs = await props.api.client?.session?.messages?.({
-          sessionID: props.sessionID,
-        });
-        const msgList = msgs?.data ?? [];
-        for (let i = msgList.length - 1; i >= 0; i--) {
-          const msg = msgList[i];
-          if (msg.info?.role === "assistant" && msg.info?.providerID) {
-            provider = msg.info.providerID;
-            break;
-          }
-        }
-      } catch {
-        // fallback failed, leave provider as-is
+  // Subscribe before fetching, then invalidate with a fresh snapshot whenever
+  // the server changes. The host may deliver events for multiple locations.
+  createRenderEffect(() => {
+    connectionTick();
+    const unsubscribe = rpc.events.on("updated", event => {
+      if (event.location.directory === location.directory) {
+        setRefreshTick(value => value + 1);
       }
-    }
-
-    setActiveProvider(provider);
-  }
-
-  createEffect(() => {
-    refresh();
+    });
+    const unsubscribeConnected = context.data.on("server.connected", () => {
+      setConnectionTick(value => value + 1);
+      setRefreshTick(value => value + 1);
+    });
+    onCleanup(() => {
+      unsubscribe();
+      unsubscribeConnected();
+    });
   });
 
-  const interval = setInterval(refresh, READ_INTERVAL_MS);
-  onCleanup(() => clearInterval(interval));
+  createRenderEffect(() => {
+    const sessionID = props.sessionID;
+    refreshTick();
+    latestRevision = -1;
+    setSnapshot(null);
+    setError(null);
 
-  const hasData = () =>
-    goData() !== null || zenData() !== null || copilotData() !== null;
+    let inFlight = false;
+    const controller = new AbortController();
+
+    const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const result = await rpc.getSnapshot(
+          { sessionID },
+          { location, signal: controller.signal },
+        ) as BudgetSnapshot;
+        if (!controller.signal.aborted &&
+          result.sessionID === sessionID &&
+          result.revision >= latestRevision) {
+          latestRevision = result.revision;
+          setSnapshot(result);
+          setError(null);
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : String(reason));
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void load();
+    const timer = setInterval(() => void load(), REFRESH_INTERVAL_MS);
+    onCleanup(() => {
+      controller.abort();
+      clearInterval(timer);
+    });
+  });
+
+  const selectedProviderID = createMemo<ProviderID | null>(() => {
+    const value = snapshot();
+    if (!value) return null;
+    // A durable manual pin wins. Otherwise follow the current prompt model.
+    return value.override
+      ? normalizeProviderID(value.override)
+      : selectedModelProvider();
+  });
+  const selectedProvider = createMemo<ProviderState | undefined>(() => {
+    const providerID = selectedProviderID();
+    return providerID
+      ? snapshot()?.providers.find(provider => provider.providerID === providerID)
+      : undefined;
+  });
 
   return (
-    <box>
-      <text attributes={TextAttributes.BOLD} fg={theme().text}>
+    <box flexDirection="column">
+      <text attributes={TextAttributes.BOLD} fg={context.theme.text.base}>
         Budget Maxxer
       </text>
-      <Show when={hasData()}>
-        <Show when={goData() && activeProvider() === "opencode-go"}>
-          {renderGoSidebar(
-            goData(),
-            activeProvider() === "opencode-go",
-            theme(),
-          )}
-        </Show>
-        <Show when={zenData() && activeProvider() === "opencode"}>
-          {renderZenSidebar(
-            zenData(),
-            activeProvider() === "opencode",
-            theme(),
-          )}
-        </Show>
-        <Show when={copilotData() && activeProvider() === "copilot"}>
-          {renderCopilotSidebar(
-            copilotData(),
-            activeProvider() === "copilot",
-            theme(),
-          )}
+      <Show when={error()} fallback={<text></text>}>
+        <text fg={context.theme.text.feedback.error.base}>{`Quota request failed: ${error()}`}</text>
+      </Show>
+      <Show when={!error() && !snapshot()} fallback={<text></text>}>
+        <text fg={context.theme.text.muted}>Loading quota data…</text>
+      </Show>
+      <Show when={snapshot() && !error()} fallback={<text></text>}>
+        <Show
+          when={selectedProviderID()}
+          fallback={<text fg={context.theme.text.muted}>Select a supported model or use /budget:show.</text>}
+        >
+      {(providerID: Accessor<ProviderID>) => (
+        providerID() === "opencode"
+          ? <ZenBudgetView />
+          : (
+            <Show when={selectedProvider()} fallback={
+              <text fg={context.theme.text.muted}>
+                {`${PROVIDER_LABELS[providerID()]} quota is not available yet.`}
+              </text>
+            }>
+              {(provider: Accessor<ProviderState>) => (
+                <Show
+                  when={provider().data}
+                  fallback={
+                    <text fg={context.theme.text.muted}>
+                      {provider().status === "loading"
+                        ? `Loading ${PROVIDER_LABELS[providerID()]} quota…`
+                        : provider().status === "unconfigured"
+                          ? `${PROVIDER_LABELS[providerID()]} is not configured.`
+                          : provider().error ?? `${PROVIDER_LABELS[providerID()]} quota unavailable.`}
+                    </text>
+                  }
+                >
+                  {(data: Accessor<unknown>) => {
+                    if (providerID() === "opencode-go") {
+                      return renderGoQuota(data() as GoRateLimit, context.theme);
+                    }
+                    return renderCopilotQuota(data() as CopilotUsage, context.theme);
+                  }}
+                </Show>
+              )}
+            </Show>
+          )
+      )}
         </Show>
       </Show>
-      <Show when={!hasData()}>
-        <text fg={theme().textMuted}>
-          {"\n"}No data — run /setup_go, /setup_zen, or configure Copilot token
+    </box>
+  );
+}
+
+/** Reads OpenCode's official workspace budget API from the TUI client. */
+function ZenBudgetView() {
+  const context = usePlugin();
+  const location = context.location ?? context.data.location.default();
+  const [budgets, setBudgets] = createSignal<ZenBudgetSummary[]>([]);
+  const [loaded, setLoaded] = createSignal(false);
+  const [accountAvailable, setAccountAvailable] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  const [refreshTick, setRefreshTick] = createSignal(0);
+  const [connectionTick, setConnectionTick] = createSignal(0);
+
+  createRenderEffect(() => {
+    connectionTick();
+    const unsubscribeConnected = context.data.on("server.connected", () => {
+      setConnectionTick(value => value + 1);
+      setRefreshTick(value => value + 1);
+    });
+    const unsubscribeUsage = context.data.on("session.usage.updated", event => {
+      if (!event.location || event.location.directory === location.directory) {
+        setRefreshTick(value => value + 1);
+      }
+    });
+    onCleanup(() => {
+      unsubscribeConnected();
+      unsubscribeUsage();
+    });
+  });
+
+  createRenderEffect(() => {
+    connectionTick();
+    refreshTick();
+    let inFlight = false;
+    const controller = new AbortController();
+
+    const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const response = await context.client.experimental.usage.limits(
+          { location },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        const info = response.data;
+        setAccountAvailable(info !== null);
+        setBudgets(
+          (info?.budgets ?? []).map(budget => ({
+            limit: budget.limit,
+            spent: budget.spent,
+            coverage: budget.coverage,
+            picked: budget.picked,
+            resetsAt: budget.resetsAt,
+          })),
+        );
+        setError(null);
+        setLoaded(true);
+      } catch (reason) {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : String(reason));
+          setLoaded(true);
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void load();
+    const timer = setInterval(() => void load(), ZEN_BUDGET_REFRESH_INTERVAL_MS);
+    onCleanup(() => {
+      controller.abort();
+      clearInterval(timer);
+    });
+  });
+
+  return (
+    <box flexDirection="column">
+      <Show when={error()} fallback={<text></text>}>
+        <text fg={context.theme.text.feedback.error.base}>
+          {`Could not load OpenCode budgets: ${error()}`}
         </text>
+      </Show>
+      <Show when={!loaded() && !error()} fallback={<text></text>}>
+        <text fg={context.theme.text.muted}>Loading OpenCode budgets…</text>
+      </Show>
+      <Show when={loaded() && !error()} fallback={<text></text>}>
+        <Show
+          when={accountAvailable() && budgets().length > 0}
+          fallback={
+            <text fg={context.theme.text.muted}>
+              {accountAvailable()
+                ? "No OpenCode budgets configured."
+                : "OpenCode account budgets unavailable. Connect with /connect."}
+            </text>
+          }
+        >
+          {(value: Accessor<boolean>) => value() && renderZenBudgets(budgets(), context.theme)}
+        </Show>
       </Show>
     </box>
   );

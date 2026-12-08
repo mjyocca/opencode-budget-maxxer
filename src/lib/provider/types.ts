@@ -1,17 +1,8 @@
 import type { PluginInput } from "@opencode-ai/plugin";
+import type { ProviderRequestOptions, ProviderResult } from "./result-helpers";
 
 export type { PluginInput };
-
-export interface ProviderResult<T = unknown> {
-  attempted: boolean;
-  data: T | null;
-  error: string | null;
-}
-
-export interface ProviderRequestOptions {
-  timeoutMs?: number;
-  headers?: Record<string, string>;
-}
+export type { ProviderResult, ProviderRequestOptions } from "./result-helpers";
 
 export interface ProviderContext {
   plugin: PluginInput;

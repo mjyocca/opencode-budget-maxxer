@@ -1,166 +1,109 @@
-import { fetchWithTimeout } from "@/lib/http/fetch";
-import { tryFetch } from "@/lib/provider/result-helpers";
-import type { ProviderResult } from "@/lib/provider/types";
-import { resolveGoCredentials } from "./go.auth";
-import type { GoRateLimit, GoWindow } from "./go.types";
+import { fetchWithTimeout } from "../../lib/http/fetch.ts";
+import { tryFetch } from "../../lib/provider/result-helpers.ts";
+import type { ProviderResult } from "../../lib/provider/result-helpers.ts";
+import type { GoRateLimit, GoWindow } from "./go.types.ts";
 
-const DASHBOARD_URL = "https://opencode.ai";
+const GO_USAGE_URL = "https://opencode.ai/inference/go/v1/usage";
 
 export async function queryGoRateLimit(
-  opts?: { timeoutMs?: number },
+  apiKey: string,
+  opts?: { timeoutMs?: number; signal?: AbortSignal },
 ): Promise<ProviderResult<GoRateLimit>> {
   return tryFetch(async () => {
-    const creds = await resolveGoCredentials();
-    if (!creds) return null;
+    if (!apiKey.trim()) return null;
 
     const timeout = opts?.timeoutMs ?? 8000;
 
     const res = await fetchWithTimeout(
-      `${DASHBOARD_URL}/workspace/${encodeURIComponent(creds.workspaceId)}/go`,
+      GO_USAGE_URL,
       {
         headers: {
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          Cookie: `auth=${creds.authCookie}`,
-          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) BudgetMaxxer/1.0",
+          Accept: "application/json",
+          Authorization: `Bearer ${apiKey}`,
         },
+        signal: opts?.signal,
       },
       timeout,
     );
 
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        throw new Error("OpenCode Go authentication failed. Refresh your auth cookie.");
+      if (res.status === 401) throw new Error("OpenCode Go API key is invalid or expired.");
+      if (res.status === 403) {
+        const body = await readErrorBody(res);
+        if (body === "EntitlementError") {
+          throw new Error("An active OpenCode Go subscription is required.");
+        }
+        throw new Error("OpenCode Go access is forbidden for this account or API key.");
       }
       throw new Error(`OpenCode Go request failed with HTTP ${res.status}.`);
     }
 
-    const html = await res.text();
-
-    const rolling = extractWindow(html, "rollingUsage");
-    const weekly = extractWindow(html, "weeklyUsage");
-    const monthly = extractWindow(html, "monthlyUsage");
-
-    if (!rolling && !weekly && !monthly) {
-      throw new Error("Could not parse quota data from the OpenCode Go dashboard. The page format may have changed.");
-    }
-
-    return { rolling5h: rolling, weekly, monthly } satisfies GoRateLimit;
+    return parseGoUsage(await res.json(), Date.now()) satisfies GoRateLimit;
   }, "OpenCode Go");
 }
 
-function extractWindow(html: string, fieldName: string): GoWindow | null {
-  const objectLiteral = extractObjectLiteral(html, fieldName);
-  if (!objectLiteral) return null;
+interface GoUsageMeterPayload {
+  status: "ok" | "rate-limited";
+  percent: number;
+  resetsAt: string;
+}
 
-  const parsed = parseLooseObjectLiteral(objectLiteral) as Record<string, unknown>;
-  const usagePercent = asNumber(parsed.usagePercent);
-  const resetInSec = asNumber(parsed.resetInSec);
-
-  if (usagePercent === null || resetInSec === null) return null;
+/** Parse the documented Go usage response without relying on dashboard markup. */
+export function parseGoUsage(payload: unknown, now = Date.now()): GoRateLimit {
+  if (!isRecord(payload) || !isRecord(payload.usage)) {
+    throw new Error("OpenCode Go usage response is missing its usage object.");
+  }
+  for (const name of ["rolling", "weekly", "monthly"]) {
+    if (!isRecord(payload.usage[name])) {
+      throw new Error(`OpenCode Go usage response is missing the ${name} meter.`);
+    }
+  }
 
   return {
-    usagePercent: Math.round(usagePercent),
-    resetInSec: Math.max(0, Math.round(resetInSec)),
+    rolling5h: parseMeter(payload.usage.rolling, "rolling", now),
+    weekly: parseMeter(payload.usage.weekly, "weekly", now),
+    monthly: parseMeter(payload.usage.monthly, "monthly", now),
   };
 }
 
-function extractObjectLiteral(html: string, fieldName: string): string | null {
-  const patterns = [
-    new RegExp(`${escapeRegExp(fieldName)}\\s*:\\s*\\$R\\[\\d+\\]\\s*=\\s*\\{`),
-    new RegExp(`"${escapeRegExp(fieldName)}"\\s*:\\s*\\{`),
-    new RegExp(`${escapeRegExp(fieldName)}\\s*:\\s*\\{`),
-    new RegExp(`${escapeRegExp(fieldName)}\\s*=\\s*\\{`),
-  ];
-
-  for (const pattern of patterns) {
-    const match = pattern.exec(html);
-    if (!match || match.index === undefined) continue;
-
-    const start = match.index + match[0].lastIndexOf("{");
-    const objectLiteral = readObjectLiteral(html, start);
-    if (objectLiteral) return objectLiteral;
+function parseMeter(value: unknown, name: string, now: number): GoWindow {
+  if (!isRecord(value)) {
+    throw new Error(`OpenCode Go usage response is missing the ${name} meter.`);
+  }
+  const meter = value as Partial<GoUsageMeterPayload>;
+  if (meter.status !== "ok" && meter.status !== "rate-limited") {
+    throw new Error(`OpenCode Go ${name} meter has an unsupported status.`);
+  }
+  if (typeof meter.percent !== "number" || !Number.isFinite(meter.percent)) {
+    throw new Error(`OpenCode Go ${name} meter has an invalid percent.`);
+  }
+  if (typeof meter.resetsAt !== "string") {
+    throw new Error(`OpenCode Go ${name} meter has an invalid reset time.`);
+  }
+  const resetsAt = Date.parse(meter.resetsAt);
+  if (!Number.isFinite(resetsAt)) {
+    throw new Error(`OpenCode Go ${name} meter has an invalid reset time.`);
   }
 
-  return null;
+  return {
+    usagePercent: Math.round(Math.min(100, Math.max(0, meter.percent))),
+    resetInSec: Math.max(0, Math.ceil((resetsAt - now) / 1000)),
+    limited: meter.status === "rate-limited",
+  };
 }
 
-function readObjectLiteral(html: string, start: number): string | null {
-  let depth = 0;
-  let inSingleQuote = false;
-  let inDoubleQuote = false;
-  let inBacktick = false;
-  let escaped = false;
-
-  for (let index = start; index < html.length; index += 1) {
-    const char = html[index];
-
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-
-    if ((inSingleQuote || inDoubleQuote || inBacktick) && char === "\\") {
-      escaped = true;
-      continue;
-    }
-
-    if (!inDoubleQuote && !inBacktick && char === "'") {
-      inSingleQuote = !inSingleQuote;
-      continue;
-    }
-
-    if (!inSingleQuote && !inBacktick && char === '"') {
-      inDoubleQuote = !inDoubleQuote;
-      continue;
-    }
-
-    if (!inSingleQuote && !inDoubleQuote && char === "`") {
-      inBacktick = !inBacktick;
-      continue;
-    }
-
-    if (inSingleQuote || inDoubleQuote || inBacktick) continue;
-
-    if (char === "{") depth += 1;
-    if (char === "}") {
-      depth -= 1;
-      if (depth === 0) {
-        return html.slice(start, index + 1);
-      }
-    }
-  }
-
-  return null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseLooseObjectLiteral(input: string): unknown {
-  const normalized = input
-    .replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)(\s*:)/g, '$1"$2"$3')
-    .replace(/'((?:\\.|[^'\\])*)'/g, (_, value: string) => {
-      const escaped = value.replace(/"/g, '\\"');
-      return `"${escaped}"`;
-    })
-    .replace(/("(?:\\.|[^"\\])*")|\bundefined\b/g, (match, quoted) => quoted ?? "null")
-    .replace(/,\s*([}\]])/g, "$1");
-
+async function readErrorBody(response: Response): Promise<string | null> {
   try {
-    return JSON.parse(normalized);
+    const body: unknown = await response.json();
+    if (!isRecord(body)) return null;
+    const error = body.error;
+    if (!isRecord(error)) return typeof body.type === "string" ? body.type : null;
+    return typeof error.type === "string" ? error.type : null;
   } catch {
-    throw new Error("Could not parse an OpenCode Go quota payload.");
+    return null;
   }
-}
-
-function asNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-
-  if (typeof value === "string") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-
-  return null;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

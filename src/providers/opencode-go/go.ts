@@ -51,8 +51,8 @@ export class OpencodeGoProvider implements Provider {
     const creds = await resolveGoCredentials();
     if (!creds) return {};
     return {
-      apiKey: creds.authCookie,
-      baseURL: `https://opencode.ai/workspace/${creds.workspaceId}/go`,
+      apiKey: creds.apiKey,
+      baseURL: "https://opencode.ai/inference/go/v1",
     };
   }
 
@@ -61,9 +61,12 @@ export class OpencodeGoProvider implements Provider {
     opts?: ProviderRequestOptions,
   ): Promise<ProviderResult<T>> {
     if (path === "/rate-limit") {
-      return queryGoRateLimit({
-        timeoutMs: opts?.timeoutMs,
-      }) as Promise<ProviderResult<T>>;
+      const creds = await resolveGoCredentials();
+      if (!creds) return { attempted: false, data: null, error: null };
+      return queryGoRateLimit(
+        creds.apiKey,
+        { timeoutMs: opts?.timeoutMs },
+      ) as Promise<ProviderResult<T>>;
     }
     return { attempted: false, data: null, error: `Unknown path: ${path}` };
   }
@@ -98,8 +101,7 @@ export class OpencodeGoProvider implements Provider {
     const result = await this.fetchProviderApi("/rate-limit");
     return {
       auth: {
-        cookie: creds?.authCookie ? "set (masked)" : "not set",
-        workspaceId: creds?.workspaceId ?? "(not found)",
+        apiKey: creds?.apiKey ? "set (masked)" : "not set",
       },
       quota: result,
     };

@@ -1,9 +1,10 @@
 # OpenCode SDK Reference
 
 Use this page to choose the right V2 API, not as a copied endpoint catalog.
-Budget Maxxer's implementation still uses V1 dependencies. These references guide
-the migration, initially targeting 2.4.4; examples are not yet runtime-validated
-in this repository.
+Budget Maxxer's public source entrypoints use `@opencode/plugin@2.4.4`.
+V1 development types remain only for unported helpers outside the published graph.
+The server/RPC/TUI source is type-checked and the packed TUI is headlessly rendered;
+live provider data and interactive host behavior are not yet validated in OpenCode.
 
 ## Choose an API
 
@@ -83,9 +84,10 @@ Source TS/TSX exports are documented by V2. If using them, publish the entire
 runtime dependency graph and use imports the installed host can resolve.
 If retaining a compiled build, verify the emitted extensions and declarations.
 
-Test outside this workspace so `@/` aliases, local dependency resolution, and
-ignored `dist` files cannot hide missing modules. Do not claim V2 support from
-the existing V1 type-check alone.
+`pnpm check:package` tests packed imports and headless rendering in a temporary
+consumer. It installs dependencies without lifecycle scripts and requires Bun,
+npm, and network access. It does not test actual OpenCode registration/reload.
+Keep that distinction when reporting V2 compatibility.
 
 For project-specific responsibilities, see
 [OpenCode Plugin Architecture](opencode-plugin-architecture.md).

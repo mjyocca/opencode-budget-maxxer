@@ -8,8 +8,7 @@ describe("OpencodeGoProvider", () => {
 
   beforeEach(() => {
     originalEnv = { ...process.env };
-    delete process.env["OPENCODE_GO_AUTH_COOKIE"];
-    delete process.env["OPENCODE_GO_WORKSPACE_ID"];
+    delete process.env.OPENCODE_API_KEY;
     provider = new OpencodeGoProvider();
   });
 
@@ -35,13 +34,12 @@ describe("OpencodeGoProvider", () => {
     expect(auth).toEqual({});
   });
 
-  it("loadAuth returns apiKey and baseURL when credentials found", async () => {
-    process.env["OPENCODE_GO_AUTH_COOKIE"] = "Fe26.2**test-cookie";
-    process.env["OPENCODE_GO_WORKSPACE_ID"] = "wrk-test-123";
+  it("loadAuth returns the OpenCode API key and official Go base URL", async () => {
+    process.env.OPENCODE_API_KEY = "fixture-key";
     const ctx: ProviderContext = { plugin: {} as any };
     const auth = await provider.loadAuth(ctx);
-    expect(auth.apiKey).toBe("Fe26.2**test-cookie");
-    expect(auth.baseURL).toBe("https://opencode.ai/workspace/wrk-test-123/go");
+    expect(auth.apiKey).toBe("fixture-key");
+    expect(auth.baseURL).toBe("https://opencode.ai/inference/go/v1");
   });
 
   it("fetchProviderApi('/rate-limit') delegates to queryGoRateLimit", async () => {
@@ -60,9 +58,8 @@ describe("OpencodeGoProvider", () => {
     expect(configured).toBe(false);
   });
 
-  it("isConfigured returns true when credentials found", async () => {
-    process.env["OPENCODE_GO_AUTH_COOKIE"] = "Fe26.2**test-cookie";
-    process.env["OPENCODE_GO_WORKSPACE_ID"] = "wrk-test-123";
+  it("isConfigured returns true when the API key is found", async () => {
+    process.env.OPENCODE_API_KEY = "fixture-key";
     const configured = await provider.isConfigured();
     expect(configured).toBe(true);
   });

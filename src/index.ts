@@ -1,46 +1,71 @@
-import type { Plugin, PluginInput, PluginOptions } from "@opencode-ai/plugin";
-import { createSdkLogger } from "@/lib/core/logger";
-import { PLUGIN_ID } from "@/lib/core/constants";
-import type { ProviderContext } from "@/lib/provider/types";
-import { createRegistry } from "@/providers";
-import { composePlugin, composeHooks } from "@/lib/hooks/compose";
-import { defineHook } from "@/lib/hooks/build";
-import { mapProviderID, setSessionActiveProvider } from "@/cache";
+import { Plugin } from "@opencode/plugin";
+import { PLUGIN_ID } from "./lib/core/constants.ts";
+import { isProviderID } from "./lib/core/providers.ts";
+import { BudgetRpc } from "./rpc.ts";
+import { createCredentialReader } from "./server/credentials.ts";
+import { createQuotaService } from "./server/quota-service.ts";
 
-export const PluginServer: Plugin = async (
-  ctx: PluginInput,
-  _options?: PluginOptions,
-) => {
-  const { client, project, directory } = ctx;
-  const logger = createSdkLogger(client, PLUGIN_ID);
-
-  const providerCtx: ProviderContext = { plugin: ctx };
-  const registry = await createRegistry(logger, providerCtx);
-
-  await logger.info(
-    `Active — project: ${project ?? "(none)"}, dir: ${directory}`,
-  );
-  await logger.debug(`Registered providers: ${registry.ids().join(", ")}`);
-
-  return composePlugin({
-    hooks: composeHooks(
-      { dispose: () => registry.cleanupAll() },
-      defineHook("chat.headers", async (input, _output) => {
-        const opencodeProviderID = input.provider?.info?.id;
-        const mappedID = mapProviderID(opencodeProviderID);
-        if (mappedID) {
-          await setSessionActiveProvider(input.sessionID, mappedID);
-          await logger.debug(
-            `Tracked active provider for session ${input.sessionID}: ${mappedID}`,
+export default Plugin.define({
+  id: PLUGIN_ID,
+  async setup(ctx) {
+    const service = createQuotaService({
+      storage: ctx.storage,
+      credentials: createCredentialReader(ctx),
+    });
+    let registration:
+      | Awaited<ReturnType<typeof ctx.rpc.register<typeof BudgetRpc>>>
+      | undefined;
+    try {
+      registration = await ctx.rpc.register(BudgetRpc, {
+        async getSnapshot(input) {
+          const { sessionID } = input as { sessionID: string };
+          return service.getSnapshot(sessionID);
+        },
+        async setOverride(input, context) {
+          const { sessionID, providerID } = input as {
+            sessionID: string;
+            providerID: string | null;
+          };
+          if (providerID !== null && !isProviderID(providerID)) {
+            return context.error(
+              "invalid_provider",
+              `Unknown provider: ${providerID}`,
+              { providerID },
+            );
+          }
+          return service.setOverride(sessionID, providerID);
+        },
+        async refresh(input, context) {
+          const { providerID } = input as { providerID?: string };
+          if (providerID !== undefined && !isProviderID(providerID)) {
+            return context.error(
+              "unknown_provider",
+              `Unknown provider: ${providerID}`,
+              { providerID },
+            );
+          }
+          return service.refresh(providerID);
+        },
+      });
+      const unsubscribe = service.subscribe(revision => {
+        // Events are live-only invalidations; clients re-snapshot on receipt.
+        void registration?.events.emit("updated", { revision }).catch(err => {
+          console.warn(
+            `[budget-maxxer] update event failed: ${err instanceof Error ? err.message : String(err)}`,
           );
-        } else {
-          await logger.debug(
-            `Unknown provider ID from opencode config: ${opencodeProviderID}`,
-          );
-        }
-      }),
-    ),
-  });
-};
-
-export { PluginServer as default };
+        });
+      });
+      await service.start();
+      return async () => {
+        unsubscribe();
+        await service.dispose();
+        await registration?.dispose();
+      };
+    } catch (err) {
+      // Setup failure must not leak polling, timers, or registrations.
+      await service.dispose();
+      await registration?.dispose();
+      throw err;
+    }
+  },
+});

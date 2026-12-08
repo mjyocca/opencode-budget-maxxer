@@ -14,29 +14,53 @@
   ],
   "license": "MIT",
   "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
     },
     "./server": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
     },
     "./tui": {
-      "import": "./dist/tui.tsx",
-      "types": "./dist/tui.d.ts"
+      "types": "./src/tui.tsx",
+      "import": "./src/tui.tsx"
+    },
+    "./rpc": {
+      "types": "./src/rpc.ts",
+      "import": "./src/rpc.ts"
     }
   },
   "files": [
-    "dist",
+    "src/index.ts",
+    "src/tui.tsx",
+    "src/rpc.ts",
+    "src/tui/BudgetMeterView.tsx",
+    "src/tui/renderers.tsx",
+    "src/tui/index.tsx",
+    "src/lib/core/constants.ts",
+    "src/lib/core/providers.ts",
+    "src/lib/provider/result-helpers.ts",
+    "src/lib/provider/types.ts",
+    "src/lib/http/fetch.ts",
+    "src/lib/http/errors.ts",
+    "src/lib/core/runtime-paths.ts",
+    "src/lib/core/timeout.ts",
+    "src/server/credentials.ts",
+    "src/server/legacy-import.ts",
+    "src/server/quota-service.ts",
+    "src/providers/opencode-go/go.api.ts",
+    "src/providers/opencode-go/go.types.ts",
+    "src/providers/copilot/copilot.fetch.ts",
+    "src/providers/copilot/copilot.types.ts",
     "README.md",
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=26.4.0"
   },
   "packageManager": "pnpm@10.0.0",
   "publishConfig": {
@@ -44,36 +68,38 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "tsc --project tsconfig.build.json && tsc-alias -p tsconfig.build.json && node scripts/build-tui.mjs",
+    "build": "pnpm run build:check",
     "build:check": "tsc --project tsconfig.build.json --noEmit",
+    "check:package": "node scripts/check-package.mjs",
     "dev": "tsc --project tsconfig.build.json --watch",
-    "clean": "rm -rf dist",
-    "dev:install": "node scripts/dev-tui-install.mjs",
-    "dev:uninstall": "node scripts/dev-tui-uninstall.mjs",
-    "plugin:install": "node scripts/install-server.mjs && node scripts/install-tui.mjs",
-    "plugin:uninstall": "node scripts/uninstall-server.mjs && node scripts/uninstall-tui.mjs",
+    "dev:install": "node scripts/plugin-config.mjs install",
+    "dev:uninstall": "node scripts/plugin-config.mjs uninstall",
+    "plugin:install": "node scripts/plugin-config.mjs install",
+    "plugin:uninstall": "node scripts/plugin-config.mjs uninstall",
     "debug": "./scripts/debug.sh",
     "debug:tail": "tail -f opencode-debug.log",
-    "prepublishOnly": "pnpm run build:check && pnpm run build",
+    "prepublishOnly": "pnpm run build:check && pnpm test",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "peerDependencies": {
-    "@opencode-ai/plugin": ">=0.1.0"
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.0"
   },
   "devDependencies": {
-    "@opencode-ai/plugin": "latest",
-    "@opencode-ai/sdk": "^1.17.8",
+    "@opencode-ai/plugin": "1.17.8",
+    "@opencode-ai/sdk": "1.17.8",
+    "@opencode/theme": "2.4.4",
+    "@opentui/core": "0.9.12",
+    "@opentui/solid": "0.9.12",
     "@types/node": "^22.0.0",
     "comment-json": "^4.2.7",
-    "tsc-alias": "^1.8.17",
+    "solid-js": "1.9.17",
     "typescript": "^5.0.0",
     "vitest": "^4.1.9"
   },
   "dependencies": {
-    "@opentui/core": "^0.3.4",
-    "@opentui/keymap": "^0.3.4",
-    "@opentui/solid": "^0.3.4",
-    "solid-js": "^1.9.0"
+    "@opencode/plugin": "2.4.4"
   }
 }

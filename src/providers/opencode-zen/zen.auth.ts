@@ -1,5 +1,5 @@
-import type { ZenCredentials } from "./zen.types";
-import { resolveDashboardCredentials, getDashboardSetupInstructions } from "@/lib/auth/shared-auth";
+import type { ZenCredentials } from "./zen.types.ts";
+import { resolveDashboardCredentials, getDashboardSetupInstructions } from "../../lib/auth/shared-auth.ts";
 
 /**
  * Resolve Zen credentials from environment variables.

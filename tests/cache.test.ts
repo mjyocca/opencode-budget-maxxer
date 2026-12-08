@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import * as runtimePaths from "@/lib/core/runtime-paths";
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 
 vi.mock("@/lib/core/runtime-paths", () => ({
   getOpencodeRuntimeDirs: vi.fn(),
@@ -11,7 +12,7 @@ describe("budget-cache", () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = fs.mkdtempSync("/tmp/budget-cache-test-");
+    testDir = fs.mkdtempSync(join(tmpdir(), "budget-cache-test-"));
     // Mock cacheDir to point to testDir/opencode so our code creates testDir/opencode-budget-maxxer
     vi.mocked(runtimePaths.getOpencodeRuntimeDirs).mockReturnValue({
       cacheDir: join(testDir, "opencode"),
@@ -220,6 +221,44 @@ describe("budget-cache", () => {
     expect(result!.activeProvider).toBeUndefined();
     expect(result!.sessions).toBeDefined();
     expect(result!.sessions!["default"].activeProvider).toBe("opencode-go");
+  });
+
+  it("reads a legacy per-session fixture without conflating auto and pinned sessions", async () => {
+    const { readCache } = await import("@/cache");
+    const cacheDir = join(testDir, "opencode-budget-maxxer");
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.copyFileSync(
+      new URL("./fixtures/legacy-cache/per-session.json", import.meta.url),
+      join(cacheDir, "cache.json"),
+    );
+
+    const result = readCache();
+    expect(result?.sessions?.["session-pinned"]).toEqual({
+      activeProvider: "opencode-go",
+      overrideProvider: "copilot",
+    });
+    expect(result?.sessions?.["session-auto"].overrideProvider).toBeUndefined();
+    // Import validation belongs to the new state service; the legacy reader
+    // itself accepts arbitrary IDs, which the fixture deliberately records.
+    expect(result?.sessions?.["session-unsupported"].overrideProvider).toBe(
+      "unknown-provider",
+    );
+  });
+
+  it("reads the old global fixture as default-session state only", async () => {
+    const { readCache } = await import("@/cache");
+    const cacheDir = join(testDir, "opencode-budget-maxxer");
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.copyFileSync(
+      new URL("./fixtures/legacy-cache/global.json", import.meta.url),
+      join(cacheDir, "cache.json"),
+    );
+
+    const result = readCache();
+    expect(result?.sessions).toEqual({
+      default: { activeProvider: "opencode-go" },
+    });
+    expect(result?.activeProvider).toBeUndefined();
   });
 
   it("mergeQuotaCache preserves sessions field", async () => {

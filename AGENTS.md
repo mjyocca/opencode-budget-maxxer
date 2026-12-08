@@ -5,10 +5,13 @@
 Budget Maxxer displays OpenCode Go, OpenCode Zen, and GitHub Copilot quota data
 in the TUI sidebar. Preserve per-session provider overrides and `/budget:show`.
 
-The implementation and package scripts still use V1 APIs. Development guidance
-now targets OpenCode V2, initially 2.4.4; documentation updates are not evidence
-that the runtime migration is complete. Read the relevant source before changing
-it, and label proposed behavior separately from verified behavior.
+Public entrypoints target OpenCode 2.4.4 and include the server quota service,
+typed RPC, reactive sidebar, and `/budget:show`. Go uses the documented usage API;
+Zen/Console budgets use the TUI usage-limits API. The packed package is headlessly
+tested, but interactive host behavior and Zen budget contents still need live
+validation. Legacy V1 helpers remain outside the published graph.
+Read the relevant source before changing it, and distinguish implemented,
+source-reviewed, and host-validated behavior.
 
 For OpenCode API work, fetch the relevant
 [official V2 documentation](https://opencode.ai/docs/build/plugins) and check
@@ -25,13 +28,18 @@ pnpm run build:check
 pnpm test
 ```
 
-`pnpm run build` currently emits server output and copies the TUI entrypoint.
-`pnpm run dev` currently watches TypeScript output only. These are legacy build
-details, not requirements for the V2 package layout.
+Use Node.js >=26.4 for development with the pinned OpenTUI runtime.
+`pnpm run build` type-checks the source exports without emitting files.
+`pnpm run dev` watches type-check results. `pnpm run check:package` packs into a
+temporary consumer, installs its dependencies without lifecycle scripts, and
+uses Bun >=1.3.14 for a headless renderer smoke test. It does not start OpenCode,
+but needs network/package-manager access.
 
-The current `plugin:install`, `plugin:uninstall`, `dev:install`, and
-`dev:uninstall` scripts edit global configuration using V1 conventions. Do not
-run them for V2 validation until they have been migrated and their use approved.
+`plugin:install` and `dev:install` both register this checkout's absolute directory
+under native `plugins` in server config. Their uninstall counterparts unregister
+only this checkout; terminal configs and source files are retained. The helpers
+accept `--config FILE` for isolated tests or an explicit project/user config.
+They convert legacy-only registration lists, but refuse ambiguous mixed lists.
 Do not install, publish, or change global service/config settings as a side effect
 of documentation, testing, or implementation work.
 
@@ -39,6 +47,11 @@ of documentation, testing, or implementation work.
 
 - Current entrypoints: `src/index.ts` and `src/tui.tsx`; adapters: `src/providers/`;
   shared utilities: `src/lib/`; presentation: `src/tui/`; tests: `tests/`.
+- The package exports the V2 service, providers, presentation, and shared contract.
+  Expand `package.json`'s files allowlist and graph tests when adding reachable
+  modules.
+  V1 type packages remain development-only until legacy helpers are retired;
+  do not import them into the published entrypoint graph.
 - The existing `src/cache.ts` file bridge is legacy. Its in-memory mutex does not
   coordinate separate server and TUI processes.
 - V2 target: server-owned polling and credentials, a validated shared RPC contract,
@@ -46,12 +59,13 @@ of documentation, testing, or implementation work.
 - Keep shared metadata/contracts free of server initialization and credentials.
   TUI code must not import provider factories, polling, or auth implementations.
 - Preserve provider parsers and quota meaning unless tests demonstrate a change
-  is needed. Go/Zen dashboard scraping and Copilot's internal quota endpoint are
-  upstream dependencies, not APIs made official by this migration.
+  is needed. Go's `/inference/go/v1/usage` and Console `usage.limits` contracts are
+  documented APIs; Copilot's quota endpoint remains an internal upstream dependency.
 - Use `ctx.storage` for ordinary plugin state where appropriate; do not assume
   it is a secure credential vault or an atomic transaction API.
 - Keep credentials out of logs, fixtures, RPC payloads, and committed files.
-  Dashboard cookies are not model API keys; do not overwrite native credentials.
+  Go uses the OpenCode integration token or `OPENCODE_API_KEY`; never expose it
+  through the TUI or RPC.
 
 ## V2 Integration Rules
 

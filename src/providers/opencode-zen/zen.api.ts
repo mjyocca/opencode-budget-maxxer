@@ -1,13 +1,13 @@
-import { fetchWithTimeout } from "@/lib/http/fetch";
-import { tryFetch } from "@/lib/provider/result-helpers";
-import type { ProviderResult } from "@/lib/provider/types";
-import { resolveZenCredentials } from "./zen.auth";
-import type { ZenUsage } from "./zen.types";
+import { fetchWithTimeout } from "../../lib/http/fetch.ts";
+import { tryFetch } from "../../lib/provider/result-helpers.ts";
+import type { ProviderResult } from "../../lib/provider/result-helpers.ts";
+import { resolveZenCredentials } from "./zen.auth.ts";
+import type { ZenUsage } from "./zen.types.ts";
 
 const DASHBOARD_URL = "https://opencode.ai";
 
 export async function queryZenUsage(
-  opts?: { timeoutMs?: number },
+  opts?: { timeoutMs?: number; signal?: AbortSignal },
 ): Promise<ProviderResult<ZenUsage>> {
   return tryFetch(async () => {
     const creds = await resolveZenCredentials();
@@ -23,6 +23,7 @@ export async function queryZenUsage(
           Cookie: `auth=${creds.authCookie}`,
           "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) BudgetMaxxer/1.0",
         },
+        signal: opts?.signal,
       },
       timeout,
     );

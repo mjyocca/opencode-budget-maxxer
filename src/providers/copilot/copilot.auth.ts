@@ -1,5 +1,5 @@
-import { resolveCredential } from "@/lib/auth/credentials";
-import { readAuthFileCached } from "@/lib/auth/auth-file";
+import { resolveCredential } from "../../lib/auth/credentials";
+import { readAuthFileCached } from "../../lib/auth/auth-file";
 import type { CopilotAuthEntry } from "./copilot.types";
 
 export const COPILOT_AUTH_KEYS = [

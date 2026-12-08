@@ -3,7 +3,7 @@ import { platform } from "node:os";
 import { fetchWithTimeout } from "@/lib/http/fetch";
 
 export async function openGoDashboard(): Promise<{ opened: boolean; url: string; error?: string }> {
-  const url = "https://opencode.ai/go";
+  const url = "https://opencode.ai/console/go";
 
   if (platform() === "darwin") {
     return spawnCommand("open", [url]).then(() => ({ opened: true, url }));
@@ -19,48 +19,46 @@ export async function openGoDashboard(): Promise<{ opened: boolean; url: string;
 }
 
 export async function validateGoCredentials(
-  workspaceId: string,
-  authCookie: string,
+  apiKey: string,
   timeoutMs = 8000,
 ): Promise<{ valid: boolean; windows: string[]; error?: string }> {
   try {
     const res = await fetchWithTimeout(
-      `https://opencode.ai/workspace/${encodeURIComponent(workspaceId)}/go`,
+      "https://opencode.ai/inference/go/v1/usage",
       {
         headers: {
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          Cookie: `auth=${authCookie}`,
-          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) BudgetMaxxer/1.0",
+          Accept: "application/json",
+          Authorization: `Bearer ${apiKey}`,
         },
       },
       timeoutMs,
     );
 
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        return { valid: false, windows: [], error: "Authentication failed — cookie may be expired." };
-      }
+      if (res.status === 401) return { valid: false, windows: [], error: "OpenCode API key is invalid or expired." };
+      if (res.status === 403) return { valid: false, windows: [], error: "OpenCode Go access is unavailable for this account or key." };
       return { valid: false, windows: [], error: `Request failed with HTTP ${res.status}.` };
     }
 
-    const html = await res.text();
-    const windows: string[] = [];
-
-    for (const name of ["rollingUsage", "weeklyUsage", "monthlyUsage"]) {
-      if (html.includes(name)) {
-        windows.push(name.replace("Usage", ""));
-      }
+    const body: unknown = await res.json();
+    if (!isRecord(body) || !isRecord(body.usage)) {
+      return { valid: false, windows: [], error: "Go usage response did not contain usage meters." };
     }
 
-    if (windows.length === 0) {
-      return { valid: false, windows: [], error: "Dashboard loaded but no quota data found — page format may have changed." };
+    const windows = ["rolling", "weekly", "monthly"]
+      .filter(name => isRecord(body.usage) && isRecord(body.usage[name]));
+    if (!windows.length) {
+      return { valid: false, windows, error: "Go usage response did not contain usage meters." };
     }
-
     return { valid: true, windows };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { valid: false, windows: [], error: msg };
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function spawnCommand(cmd: string, args: string[]): Promise<void> {

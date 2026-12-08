@@ -1,5 +1,5 @@
-import { withTimeout } from "../core/timeout";
-import { HttpError } from "./errors";
+import { withTimeout } from "../core/timeout.ts";
+import { HttpError } from "./errors.ts";
 
 /**
  * Fetch with timeout using the existing withTimeout primitive.

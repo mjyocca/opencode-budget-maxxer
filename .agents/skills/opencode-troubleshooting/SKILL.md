@@ -22,7 +22,9 @@ plugin problem. Do not assume an implementation has migrated because its docs ha
    package's TUI part; TUI-only packages use global `cli.json`.
 5. Inspect import resolution in the actual installed package. Workspace aliases,
    missing declarations, or mismatched emitted extensions can hide build defects.
-6. Check available errors/logs without running legacy installers or wiping caches.
+6. Check available errors/logs without changing registrations or wiping caches.
+   The repo's unified V2 helper can target an isolated config with `--config FILE`;
+   do not run it against user config as a side effect of diagnostics.
 
 For TUI failures, verify compatible OpenTUI/Solid peers, JSX handling, official
 `@opencode/plugin/tui` imports, dot-separated slot names, and typed slot inputs.

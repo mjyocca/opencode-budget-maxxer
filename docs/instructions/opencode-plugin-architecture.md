@@ -1,8 +1,10 @@
 # OpenCode Plugin Architecture
 
-This reference describes Budget Maxxer's V2 target and the boundaries to preserve
-during migration. The current implementation still uses V1 APIs; the target is
-not yet a verified release.
+This reference describes Budget Maxxer's V2 architecture and the boundaries to
+preserve during migration. The server quota service, shared RPC contract, reactive
+sidebar, and `/budget:show` command are implemented against 2.4.4. Headless package
+rendering and plugin registration are checked; live quota responses and interactive
+TUI behavior still need host validation.
 
 Use the [official plugin guide](https://opencode.ai/docs/build/plugins) and the
 target release's exported types for API details. This document deliberately does
@@ -23,10 +25,10 @@ Both executable parts default-export `Plugin.define({ id, setup })`. The server
 imports from `@opencode/plugin`; the TUI imports from `@opencode/plugin/tui`.
 The shared contract uses `Rpc.define` from `@opencode/plugin/rpc`.
 
-The official docs support source TS/TSX exports. Any selected build strategy must
-publish every referenced module and resolve imports outside the development
-workspace. Current `dist` exports and the TUI copy script remain legacy code to
-migrate; they are not V2 constraints.
+The package uses the documented TS/TSX source-export layout. Its allowlist ships
+the reachable service, fetch, contract, and presentation modules. Imports must
+resolve outside the development workspace; no alias rewriting or copied `dist`
+entrypoint is used.
 
 ## Data Flow and Ownership
 
@@ -66,9 +68,12 @@ Provider adapters should receive the services they need, such as a logger,
 credential resolver, and quota result sink. Keep parsing logic independent of
 OpenCode initialization so it remains fixture-testable.
 
-Dashboard cookies for Go/Zen are different from model API credentials. Retain the
-current env-based setup initially. Validate the integration connection and token
-type before using native credentials for the Copilot quota endpoint.
+Go uses the documented OpenCode usage endpoint with the native OpenCode
+integration token (or an explicit `OPENCODE_API_KEY` fallback). Zen/Console
+workspace budgets come from the TUI client's official usage-limits endpoint;
+credit balance and auto-reload remain unavailable without a public API.
+Copilot's internal quota endpoint uses the verified GitHub integration connection
+or explicit token environment overrides.
 
 ## Event Reference
 
@@ -112,9 +117,14 @@ plugin files and package directories follow the separate
 [discovery rules](https://opencode.ai/docs/plugins#discover).
 
 V2 terminal preferences and TUI-only plugin entries belong in global `cli.json`,
-not `tui.json`. Preserve unrelated configuration during installation/uninstallation.
-Prefer supported CLI package management when appropriate; do not assume the repo's
-legacy installer scripts have already been ported.
+not `tui.json`. The repo's `dev:install`/`plugin:install` aliases now use the same
+V2 helper to register this checkout once in server config; uninstall removes only
+its local entries. The helper preserves options/comments, converts legacy-only
+registration lists, and refuses conflicting mixed lists without writing.
+It never clones/deletes source or edits terminal configs. See the
+[installation workflow](../../README.md#installation) for paths and explicit
+`--config` selection. Installed npm packages can use the supported OpenCode CLI
+package-management commands instead.
 
 ## Agent Guidance and Skills
 

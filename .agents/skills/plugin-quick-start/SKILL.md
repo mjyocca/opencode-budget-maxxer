@@ -91,8 +91,11 @@ Configure the directory once in `opencode.json(c)`:
 ```
 
 Both parts load from that entry. A TUI-only package instead belongs in global
-`cli.json`; Budget Maxxer is not TUI-only. Do not run this repo's legacy installers
-until they are migrated.
+`cli.json`; Budget Maxxer is not TUI-only. This repo's `pnpm dev:install` and
+`pnpm plugin:install` both register the current checkout through one V2 helper.
+Run them against user config only when requested, or pass `--config FILE` pointing
+inside an isolated test directory. They do not download dependencies or edit
+terminal config files.
 
 ## Completion
 

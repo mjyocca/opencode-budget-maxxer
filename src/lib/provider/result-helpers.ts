@@ -1,4 +1,17 @@
-import type { ProviderResult } from "./types";
+/**
+ * Standard provider fetch result. Pure shared shape: no V1 host types.
+ */
+export interface ProviderResult<T = unknown> {
+  attempted: boolean;
+  data: T | null;
+  error: string | null;
+}
+
+export interface ProviderRequestOptions {
+  timeoutMs?: number;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+}
 
 /**
  * Provider had no credentials or config - skip silently.
