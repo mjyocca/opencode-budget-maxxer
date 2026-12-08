@@ -59,6 +59,13 @@ export interface QuotaService {
   dispose(): Promise<void>;
 }
 
+export class OverridePersistenceError extends Error {
+  constructor(readonly sessionID: string) {
+    super("Could not persist provider override");
+    this.name = "OverridePersistenceError";
+  }
+}
+
 const OVERRIDES_KEY = "overrides:v1";
 const LEGACY_IMPORT_KEY = "legacy-import:v1";
 const DEFAULT_POLL_MS = 15_000;
@@ -130,7 +137,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
   let overrides: Record<string, ProviderID> = {};
   let revision = 0;
   let disposed = false;
-  let started = false;
+  let startPromise: Promise<void> | null = null;
   let writeQueue: Promise<void> = Promise.resolve();
   const listeners = new Set<(revision: number) => void>();
 
@@ -154,14 +161,12 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     return JSON.stringify([state.status, state.error, state.data]);
   }
 
-  function persistOverrides(): Promise<void> {
-    const snapshot = { ...overrides };
-    writeQueue = writeQueue
-      .then(() => storage.set(OVERRIDES_KEY, snapshot))
-      .catch(err => {
-        logger.warn(`override persistence failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    return writeQueue;
+  function enqueueOverrideWrite<T>(operation: () => Promise<T>): Promise<T> {
+    const result = writeQueue.then(operation);
+    // Keep later writes runnable after a failure, while returning the original
+    // rejection to the caller that requested this update.
+    writeQueue = result.then(() => undefined, () => undefined);
+    return result;
   }
 
   async function resolveCredentialValue(id: Exclude<ProviderID, "opencode">): Promise<string | null> {
@@ -261,40 +266,53 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     };
   }
 
-  return {
-    async start() {
-      if (started || disposed) return;
-      started = true;
-      const stored = await storage.get(OVERRIDES_KEY);
-      if (stored && typeof stored === "object" && !Array.isArray(stored)) {
-        for (const [sessionID, value] of Object.entries(stored)) {
-          if (isProviderID(value)) overrides[sessionID] = value;
-        }
+  async function initialize(): Promise<void> {
+    const stored = await storage.get(OVERRIDES_KEY);
+    const nextOverrides: Record<string, ProviderID> = {};
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+      for (const [sessionID, value] of Object.entries(stored)) {
+        if (isProviderID(value)) nextOverrides[sessionID] = value;
       }
-      const marker = await storage.get(LEGACY_IMPORT_KEY);
-      if (!marker && !disposed) {
-        const legacy = legacyImport();
-        let importedCount = 0;
-        if (legacy) {
-          for (const [sessionID, provider] of Object.entries(legacy.imported)) {
-            if (!overrides[sessionID]) {
-              overrides[sessionID] = provider;
-              importedCount += 1;
-            }
+    }
+
+    const marker = await storage.get(LEGACY_IMPORT_KEY);
+    if (!marker && !disposed) {
+      const legacy = legacyImport();
+      let importedCount = 0;
+      if (legacy) {
+        for (const [sessionID, provider] of Object.entries(legacy.imported)) {
+          if (!nextOverrides[sessionID]) {
+            nextOverrides[sessionID] = provider;
+            importedCount += 1;
           }
         }
-        await storage.set(LEGACY_IMPORT_KEY, {
-          at: now(),
-          imported: importedCount,
-          skipped: legacy?.skipped ?? 0,
-        });
-        if (importedCount > 0) await persistOverrides();
-        logger.debug(`legacy override import: ${importedCount} imported, ${legacy?.skipped ?? 0} skipped`);
       }
-      if (disposed) return;
-      changed();
-      for (const id of SERVER_POLLED_PROVIDER_IDS) void cycle(id);
-    },
+      // Persist imported preferences before the marker. If this write fails,
+      // the next startup can retry the migration rather than skipping it.
+      if (importedCount > 0) await storage.set(OVERRIDES_KEY, nextOverrides);
+      await storage.set(LEGACY_IMPORT_KEY, {
+        at: now(),
+        imported: importedCount,
+        skipped: legacy?.skipped ?? 0,
+      });
+      logger.debug(`legacy override import: ${importedCount} imported, ${legacy?.skipped ?? 0} skipped`);
+    }
+
+    if (disposed) return;
+    overrides = nextOverrides;
+    changed();
+    for (const id of SERVER_POLLED_PROVIDER_IDS) void cycle(id);
+  }
+
+  function start(): Promise<void> {
+    if (startPromise) return startPromise;
+    if (disposed) return Promise.resolve();
+    startPromise = initialize();
+    return startPromise;
+  }
+
+  return {
+    start,
 
     getSnapshot(sessionID) {
       return {
@@ -306,15 +324,32 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     },
 
     async setOverride(sessionID, providerID) {
-      if (disposed) throw new Error("Quota service is disposed");
       if (providerID !== null && !isProviderID(providerID)) {
         throw new Error(`Unknown provider: ${providerID}`);
       }
-      if (providerID === null) delete overrides[sessionID];
-      else overrides[sessionID] = providerID;
-      await persistOverrides();
-      changed();
-      return { revision, override: overrides[sessionID] ?? null };
+      await start();
+      return enqueueOverrideWrite(async () => {
+        if (disposed) throw new Error("Quota service is disposed");
+        const currentOverride = overrides[sessionID] ?? null;
+        if (currentOverride === providerID) {
+          return { revision, override: currentOverride };
+        }
+
+        const nextOverrides = { ...overrides };
+        if (providerID === null) delete nextOverrides[sessionID];
+        else nextOverrides[sessionID] = providerID;
+
+        try {
+          await storage.set(OVERRIDES_KEY, nextOverrides);
+        } catch {
+          throw new OverridePersistenceError(sessionID);
+        }
+
+        // Commit in-memory state and publish only after durable storage succeeds.
+        overrides = nextOverrides;
+        changed();
+        return { revision, override: overrides[sessionID] ?? null };
+      });
     },
 
     async refresh(providerID) {
@@ -346,6 +381,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
       await Promise.allSettled(
         SERVER_POLLED_PROVIDER_IDS.map(id => states[id].inflight).filter(Boolean),
       );
+      if (startPromise) await Promise.allSettled([startPromise]);
       await writeQueue;
       listeners.clear();
     },

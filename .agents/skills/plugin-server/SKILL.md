@@ -100,7 +100,14 @@ Before defining methods/events, read the
 2. Register implementations with `await ctx.rpc.register(contract, handlers)`.
 3. Use the registration's `events.emit` for validated object event payloads.
 4. Declare expected errors; reserve `rpc.*` names for the framework.
-5. Propagate cancellation and validate session/location association.
+5. Propagate cancellation and validate session/location association. In
+   `@opencode/plugin@2.4.4`, `ctx.location` is the plugin instance's location,
+   not the incoming session's location. Before reading or mutating session-keyed
+   state, resolve the session with `await ctx.session.get({ sessionID })` and
+   compare `session.location.directory` with `ctx.location.directory`. Fail
+   closed if lookup fails or the locations differ, and pass the RPC
+   `context.signal` to the lookup. Verify the return shape again when targeting
+   a different SDK release.
 
 Every method needs input/output schemas, and the contract needs an `events` map,
 even when empty. A no-value method can accept and return `{}` under object schemas;

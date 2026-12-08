@@ -88,6 +88,12 @@ client subscriptions are live-only and can terminate on source failure. Subscrib
 again after recovery and fetch a fresh snapshot; revisions must protect against
 out-of-order responses. Scope RPC method requests and filter event locations.
 
+The server's `ctx.location` identifies the plugin instance, not the session in an
+RPC request. Before reading or changing session-keyed state, resolve the session
+with `ctx.session.get({ sessionID })` and require its
+`location.directory` to match `ctx.location.directory`. Fail closed when the
+session cannot be resolved or belongs to another location.
+
 For request tracking, do not let auxiliary title or compaction calls change the
 displayed provider. Prefer the selected prompt model in the TUI for auto-follow.
 See [server hooks](https://opencode.ai/docs/build/plugins/server#hooks) and

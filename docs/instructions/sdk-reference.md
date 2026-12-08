@@ -69,6 +69,11 @@ The TUI creates a typed subclient with `context.client.rpc(contract)`.
 Method request options carry `location`, `signal`, and optional headers separately
 from the contract's input. No location is selected merely by creating a subclient.
 Events carry `data` and `location`; subscriptions can receive multiple locations.
+On the server, `ctx.location` identifies the plugin instance, not an incoming
+session. In `@opencode/plugin@2.4.4`, `ctx.session.get({ sessionID })` returns a
+session with `location.directory`; compare that value to `ctx.location.directory`
+before exposing or mutating session-scoped RPC state, and fail closed if the
+session cannot be verified.
 
 Native and RPC event streams are live-only, without automatic replay or client
 reconnection. Handle source failures, resubscribe after recovery, and refetch a

@@ -3,7 +3,12 @@ import { PLUGIN_ID } from "./lib/core/constants.ts";
 import { isProviderID } from "./lib/core/providers.ts";
 import { BudgetRpc } from "./rpc.ts";
 import { createCredentialReader } from "./server/credentials.ts";
-import { createQuotaService } from "./server/quota-service.ts";
+import {
+  createQuotaService,
+  OverridePersistenceError,
+} from "./server/quota-service.ts";
+
+type SessionLocationIssue = "unavailable" | "mismatch" | null;
 
 export default Plugin.define({
   id: PLUGIN_ID,
@@ -17,8 +22,24 @@ export default Plugin.define({
       | undefined;
     try {
       registration = await ctx.rpc.register(BudgetRpc, {
-        async getSnapshot(input) {
+        async getSnapshot(input, context) {
           const { sessionID } = input as { sessionID: string };
+          await service.start();
+          const issue = await sessionLocationIssue(ctx, sessionID, context.signal);
+          if (issue === "unavailable") {
+            return context.error(
+              "session_unavailable",
+              "Could not verify the session's location",
+              { sessionID },
+            );
+          }
+          if (issue === "mismatch") {
+            return context.error(
+              "session_location_mismatch",
+              "Session does not belong to this plugin location",
+              { sessionID },
+            );
+          }
           return service.getSnapshot(sessionID);
         },
         async setOverride(input, context) {
@@ -33,7 +54,34 @@ export default Plugin.define({
               { providerID },
             );
           }
-          return service.setOverride(sessionID, providerID);
+          await service.start();
+          const issue = await sessionLocationIssue(ctx, sessionID, context.signal);
+          if (issue === "unavailable") {
+            return context.error(
+              "session_unavailable",
+              "Could not verify the session's location",
+              { sessionID },
+            );
+          }
+          if (issue === "mismatch") {
+            return context.error(
+              "session_location_mismatch",
+              "Session does not belong to this plugin location",
+              { sessionID },
+            );
+          }
+          try {
+            return await service.setOverride(sessionID, providerID);
+          } catch (error) {
+            if (error instanceof OverridePersistenceError) {
+              return context.error(
+                "persistence_failed",
+                "Could not save provider selection",
+                { sessionID },
+              );
+            }
+            throw error;
+          }
         },
         async refresh(input, context) {
           const { providerID } = input as { providerID?: string };
@@ -69,3 +117,21 @@ export default Plugin.define({
     }
   },
 });
+
+async function sessionLocationIssue(
+  ctx: Plugin.Context,
+  sessionID: string,
+  signal?: AbortSignal,
+): Promise<SessionLocationIssue> {
+  try {
+    const session = signal
+      ? await ctx.session.get({ sessionID }, { signal })
+      : await ctx.session.get({ sessionID });
+    return session.location.directory === ctx.location.directory
+      ? null
+      : "mismatch";
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return "unavailable";
+  }
+}

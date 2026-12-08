@@ -95,6 +95,20 @@ export const BudgetRpc = Rpc.define({
         additionalProperties: false,
       },
       output: snapshotSchema,
+      errors: {
+        session_unavailable: {
+          type: "object",
+          properties: { sessionID: { type: "string" } },
+          required: ["sessionID"],
+          additionalProperties: false,
+        },
+        session_location_mismatch: {
+          type: "object",
+          properties: { sessionID: { type: "string" } },
+          required: ["sessionID"],
+          additionalProperties: false,
+        },
+      },
     },
     setOverride: {
       input: {
@@ -120,6 +134,24 @@ export const BudgetRpc = Rpc.define({
           type: "object",
           properties: { providerID: { type: "string" } },
           required: ["providerID"],
+          additionalProperties: false,
+        },
+        persistence_failed: {
+          type: "object",
+          properties: { sessionID: { type: "string" } },
+          required: ["sessionID"],
+          additionalProperties: false,
+        },
+        session_unavailable: {
+          type: "object",
+          properties: { sessionID: { type: "string" } },
+          required: ["sessionID"],
+          additionalProperties: false,
+        },
+        session_location_mismatch: {
+          type: "object",
+          properties: { sessionID: { type: "string" } },
+          required: ["sessionID"],
           additionalProperties: false,
         },
       },
