@@ -7,7 +7,6 @@ import type { Accessor } from "solid-js";
 import {
   getProviderDescriptor,
   normalizeProviderID,
-  PROVIDER_IDS,
   PROVIDER_LABELS,
   type ProviderID,
 } from "../lib/core/providers.ts";
@@ -17,13 +16,17 @@ import {
   renderGoQuota,
   renderZenBudgets,
   renderCopilotQuota,
-  type ZenBudgetSummary,
 } from "./renderers.tsx";
-import { fetchZenLimitsWithNullRetry } from "./zen-budget-loader.ts";
+import { subscribeSnapshotUpdates } from "./event-subscriptions.ts";
+import {
+  getSelectedProviderID,
+  getVisibleProviderIDs,
+  summarizeProvider,
+} from "./provider-summary.ts";
+import { createSnapshotLoader } from "./snapshot-loader.ts";
+import { useZenBudgetData } from "./zen-budget-data.ts";
 
 const REFRESH_INTERVAL_MS = 15_000;
-const ZEN_BUDGET_REFRESH_INTERVAL_MS = 60_000;
-const ZEN_REFRESH_DEBOUNCE_MS = 5_000;
 
 export function BudgetMeterView(props: {
   sessionID: string;
@@ -40,75 +43,44 @@ export function BudgetMeterView(props: {
   );
   const location = context.location ?? context.data.location.default();
   const rpc = context.client.rpc(BudgetRpc);
-  let latestRevision = -1;
 
   // Subscribe before fetching, then invalidate with a fresh snapshot whenever
   // the server changes. The host may deliver events for multiple locations.
   createRenderEffect(() => {
     connectionTick();
-    const unsubscribe = rpc.events.on("updated", event => {
-      if (event.location.directory === location.directory) {
-        setRefreshTick(value => value + 1);
-      }
-    });
-    const unsubscribeConnected = context.data.on("server.connected", () => {
-      setConnectionTick(value => value + 1);
-      setRefreshTick(value => value + 1);
-    });
-    onCleanup(() => {
-      unsubscribe();
-      unsubscribeConnected();
-    });
+    const unsubscribe = subscribeSnapshotUpdates(
+      callback => rpc.events.on("updated", callback),
+      callback => context.data.on("server.connected", callback),
+      location.directory,
+      () => setRefreshTick(value => value + 1),
+      () => setConnectionTick(value => value + 1),
+    );
+    onCleanup(unsubscribe);
   });
 
   // A session change is the only time the view blanks; background refreshes
   // replace the snapshot in place so the sidebar does not flash per poll.
   createRenderEffect(() => {
     const sessionID = props.sessionID;
-    latestRevision = -1;
     setSnapshot(null);
     setError(null);
 
-    let disposed = false;
-    let controller: AbortController | null = null;
-    let inFlight = false;
-    let queued = false;
     let initial = true;
-
-    const load = async () => {
-      if (disposed || inFlight) {
-        queued = true;
-        return;
-      }
-      inFlight = true;
-      const active = new AbortController();
-      controller = active;
-      try {
-        const result = await rpc.getSnapshot(
+    const loader = createSnapshotLoader({
+      fetchSnapshot: async signal => {
+        return await rpc.getSnapshot(
           { sessionID },
-          { location, signal: active.signal },
+          { location, signal },
         ) as BudgetSnapshot;
-        if (!disposed && !active.signal.aborted &&
-          result.sessionID === sessionID &&
-          result.revision > latestRevision) {
-          latestRevision = result.revision;
-          setSnapshot(result);
-          setError(null);
-        }
-      } catch (reason) {
-        if (!disposed && !active.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : String(reason));
-        }
-      } finally {
-        inFlight = false;
-        if (!disposed && queued) {
-          queued = false;
-          void load();
-        }
-      }
-    };
-
-    void load();
+      },
+      isCurrent: result => result.sessionID === sessionID,
+      onSnapshot: result => {
+        setSnapshot(result);
+        setError(null);
+      },
+      onError: setError,
+      refreshIntervalMs: REFRESH_INTERVAL_MS,
+    });
 
     // Later invalidations reload without clearing: stale data stays visible.
     createRenderEffect(() => {
@@ -118,24 +90,15 @@ export function BudgetMeterView(props: {
         initial = false;
         return;
       }
-      void load();
+      loader.refresh();
     });
 
-    const timer = setInterval(() => void load(), REFRESH_INTERVAL_MS);
-    onCleanup(() => {
-      disposed = true;
-      controller?.abort();
-      clearInterval(timer);
-    });
+    onCleanup(() => loader.stop());
   });
 
   const selectedProviderID = createMemo<ProviderID | null>(() => {
-    const value = snapshot();
-    if (!value) return null;
     // A durable manual pin wins. Otherwise follow the current prompt model.
-    return value.override
-      ? normalizeProviderID(value.override)
-      : selectedModelProvider();
+    return getSelectedProviderID(snapshot(), selectedModelProvider());
   });
   const selectedProvider = createMemo<ServerProviderState | undefined>(() => {
     const providerID = selectedProviderID();
@@ -191,132 +154,9 @@ export function BudgetMeterView(props: {
 }
 
 /** Reads OpenCode's official workspace budget API while this view is mounted. */
-function useZenBudgetData() {
-  const context = usePlugin();
-  const location = context.location ?? context.data.location.default();
-  const [budgets, setBudgets] = createSignal<ZenBudgetSummary[]>([]);
-  const [loaded, setLoaded] = createSignal(false);
-  const [accountAvailable, setAccountAvailable] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
-  const [refreshTick, setRefreshTick] = createSignal(0);
-  const [connectionTick, setConnectionTick] = createSignal(0);
-  let lastBudgetsJson = "";
-
-  createRenderEffect(() => {
-    connectionTick();
-    let debounce: ReturnType<typeof setTimeout> | null = null;
-    // Usage events stream in rapidly; coalesce them into one trailing refresh.
-    const scheduleRefresh = () => {
-      if (debounce) return;
-      debounce = setTimeout(() => {
-        debounce = null;
-        setRefreshTick(value => value + 1);
-      }, ZEN_REFRESH_DEBOUNCE_MS);
-    };
-    const unsubscribeConnected = context.data.on("server.connected", () => {
-      setConnectionTick(value => value + 1);
-      setRefreshTick(value => value + 1);
-    });
-    const unsubscribeUsage = context.data.on("session.usage.updated", event => {
-      if (!event.location || event.location.directory === location.directory) {
-        scheduleRefresh();
-      }
-    });
-    onCleanup(() => {
-      if (debounce) clearTimeout(debounce);
-      unsubscribeConnected();
-      unsubscribeUsage();
-    });
-  });
-
-  createRenderEffect(() => {
-    connectionTick();
-    refreshTick();
-    let disposed = false;
-    let controller: AbortController | null = null;
-    let inFlight = false;
-    let queued = false;
-
-    const load = async () => {
-      if (disposed) return;
-      if (inFlight) {
-        queued = true;
-        return;
-      }
-      inFlight = true;
-      const active = new AbortController();
-      controller = active;
-      try {
-        const info = await fetchZenLimitsWithNullRetry(
-          signal => context.client.experimental.usage.limits(
-            { location },
-            { signal },
-          ),
-          active.signal,
-        );
-        if (disposed || active.signal.aborted) return;
-        if (info === null) {
-          setAccountAvailable(false);
-          lastBudgetsJson = "[]";
-          setBudgets(current => current.length === 0 ? current : []);
-          setError(null);
-          setLoaded(true);
-          return;
-        }
-
-        setAccountAvailable(true);
-        const seen = new Set<string>();
-        const next: ZenBudgetSummary[] = [];
-        for (const budget of info?.budgets ?? []) {
-          if (seen.has(budget.id)) continue;
-          seen.add(budget.id);
-          next.push({
-            id: budget.id,
-            limit: budget.limit,
-            spent: budget.spent,
-            scope: budget.scope,
-            per: budget.per,
-            coverage: budget.coverage,
-            shared: budget.shared,
-            resetsAt: budget.resetsAt,
-          });
-        }
-        const nextJson = JSON.stringify(next);
-        if (nextJson !== lastBudgetsJson) {
-          lastBudgetsJson = nextJson;
-          setBudgets(next);
-        }
-        setError(null);
-        setLoaded(true);
-      } catch (reason) {
-        if (!disposed && !active.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : String(reason));
-          setLoaded(true);
-        }
-      } finally {
-        inFlight = false;
-        if (!disposed && queued) {
-          queued = false;
-          void load();
-        }
-      }
-    };
-
-    void load();
-    const timer = setInterval(() => void load(), ZEN_BUDGET_REFRESH_INTERVAL_MS);
-    onCleanup(() => {
-      disposed = true;
-      controller?.abort();
-      clearInterval(timer);
-    });
-  });
-
-  return { budgets, loaded, accountAvailable, error };
-}
-
 function ZenBudgetView() {
   const context = usePlugin();
-  const { budgets, loaded, accountAvailable, error } = useZenBudgetData();
+  const { budgets, loaded, accountAvailable, error } = useZenBudgetData(context);
 
   return (
     <box flexDirection="column">
@@ -351,49 +191,18 @@ export function ProviderOverview(props: {
   modelProvider: Accessor<ProviderID | null>;
 }) {
   const context = usePlugin();
-  const zen = useZenBudgetData();
+  const zen = useZenBudgetData(context);
+  const zenModel = createMemo(() => ({
+    loaded: zen.loaded(),
+    accountAvailable: zen.accountAvailable(),
+    error: zen.error(),
+    budgets: zen.budgets(),
+  }));
   const visibleProviderIDs = createMemo(() =>
-    PROVIDER_IDS.filter(providerID => {
-      if (getProviderDescriptor(providerID).quotaKind === "workspace-budgets") {
-        return !zen.loaded() || Boolean(zen.error()) || zen.accountAvailable();
-      }
-
-      if (getProviderDescriptor(providerID).source !== "server-poll") return true;
-      const provider = props.snapshot()?.providers.find(item => item.providerID === providerID);
-      return !provider || provider.status !== "unconfigured";
-    }),
+    getVisibleProviderIDs(props.snapshot(), zenModel()),
   );
-
-  const zenSummary = () => {
-    if (zen.error()) return "Could not load budgets";
-    if (!zen.loaded()) return "Loading budgets…";
-    if (!zen.accountAvailable()) return "Account unavailable · connect with /connect";
-    const budgets = zen.budgets();
-    if (budgets.length === 0) return "No budgets configured";
-    const peak = Math.max(...budgets.map(budget =>
-      budget.limit > 0
-        ? Math.min(100, Math.max(0, Math.round((budget.spent / budget.limit) * 100)))
-        : 0,
-    ));
-    return `${budgets.length} budget${budgets.length === 1 ? "" : "s"} · peak ${peak}% used`;
-  };
-
-  const providerSummary = (providerID: ProviderID) => {
-    if (getProviderDescriptor(providerID).quotaKind === "workspace-budgets") {
-      return zenSummary();
-    }
-
-    const provider = props.snapshot()?.providers.find(item => item.providerID === providerID);
-    if (!provider) return "Quota data unavailable";
-    if (!provider.data) {
-      if (provider.status === "loading") return "Loading quota…";
-      if (provider.status === "unconfigured") return "Not configured";
-      return provider.error ?? "Quota unavailable";
-    }
-
-    const summary = summarizeServerProvider(provider);
-    return provider.stale ? `${summary} · stale` : summary;
-  };
+  const providerSummary = (providerID: ProviderID) =>
+    summarizeProvider(providerID, props.snapshot(), zenModel());
 
   return (
     <box flexDirection="column" gap={1}>
@@ -450,42 +259,6 @@ function renderServerProviderState(
   }
 }
 
-function summarizeServerProvider(provider: ServerProviderState): string {
-  switch (provider.providerID) {
-    case "opencode-go": {
-      const windows: string[] = [];
-      if (provider.data?.rolling5h) {
-        windows.push(
-          `5h ${Math.round(Math.min(100, Math.max(0, provider.data.rolling5h.usagePercent)))}%`,
-        );
-      }
-      if (provider.data?.weekly) {
-        windows.push(
-          `week ${Math.round(Math.min(100, Math.max(0, provider.data.weekly.usagePercent)))}%`,
-        );
-      }
-      if (provider.data?.monthly) {
-        windows.push(
-          `month ${Math.round(Math.min(100, Math.max(0, provider.data.monthly.usagePercent)))}%`,
-        );
-      }
-      return windows.length > 0 ? windows.join(" · ") : "No quota windows";
-    }
-    case "copilot":
-      if (provider.data?.unlimited) return "Unlimited";
-      if (provider.data?.premiumInteractions) {
-        const remaining = Math.min(
-          100,
-          Math.max(0, provider.data.premiumInteractions.percent_remaining),
-        );
-        return `Premium ${Math.round(100 - remaining)}% used · ${provider.data.premiumInteractions.remaining} left`;
-      }
-      return "Premium quota unavailable";
-    default:
-      return assertNever(provider);
-  }
-}
-
 function assertNever(value: never): never {
-  throw new Error("Unhandled server provider state");
+  throw new Error(`Unhandled server provider state: ${String(value)}`);
 }

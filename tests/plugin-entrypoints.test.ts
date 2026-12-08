@@ -54,6 +54,40 @@ describe("V2 entrypoints", () => {
     }));
   });
 
+  it("uses the current session for a global show command and ignores dialog cancellation", async () => {
+    let activeSessionID = "session-with-hidden-sidebar";
+    const setOverride = vi.fn().mockResolvedValue({ revision: 2, override: "copilot" });
+    const select = vi.fn().mockResolvedValue("copilot");
+    const layer = vi.fn();
+    const context = {
+      client: { rpc: vi.fn(() => ({ setOverride })) },
+      keymap: { layer },
+      ui: {
+        slot: vi.fn(() => () => {}),
+        router: { current: () => ({ type: "session", sessionID: activeSessionID }) },
+        dialog: { select },
+        toast: { show: vi.fn() },
+      },
+      data: { location: { default: () => ({ directory: "/test" }) } },
+      location: { directory: "/test" },
+    } as unknown as Tui.Context;
+
+    tui.setup(context);
+    const show = layer.mock.calls[0]![0]().commands.find(
+      (command: { id: string }) => command.id === `${PLUGIN_ID}.show`,
+    );
+    await show.run("copilot");
+    expect(setOverride).toHaveBeenCalledWith(
+      { sessionID: "session-with-hidden-sidebar", providerID: "copilot" },
+      { location: { directory: "/test" } },
+    );
+
+    activeSessionID = "session-2";
+    select.mockResolvedValueOnce(undefined);
+    await show.run();
+    expect(setOverride).toHaveBeenCalledOnce();
+  });
+
   it("opens /budget:setup with every supported provider and its setup guidance", async () => {
     const layer = vi.fn();
     const setOverride = vi.fn();
