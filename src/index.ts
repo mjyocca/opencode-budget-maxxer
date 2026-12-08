@@ -10,7 +10,7 @@ export default Plugin.define({
   async setup(ctx) {
     const service = createQuotaService({
       storage: ctx.storage,
-      credentials: createCredentialReader(ctx),
+      credentials: createCredentialReader(ctx, ctx.options),
     });
     let registration:
       | Awaited<ReturnType<typeof ctx.rpc.register<typeof BudgetRpc>>>

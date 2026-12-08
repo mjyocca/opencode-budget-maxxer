@@ -6,9 +6,17 @@ export const COPILOT_INTEGRATION_ID = "github-copilot";
 export interface CredentialReader {
   /** OpenCode OAuth access token accepted by the documented Go usage endpoint. */
   goApiKey(): Promise<string | null>;
-  /** Native Copilot connection first, then explicit environment overrides. */
+  /** Native Copilot connection, configured environment name, then legacy fallbacks. */
   copilot(): Promise<string | null>;
 }
+
+const COPILOT_TOKEN_ENV_NAMES = [
+  "GITHUB_TOKEN",
+  "COPILOT_TOKEN",
+  "COPILOT_GITHUB_TOKEN",
+] as const;
+type CopilotTokenEnvName = (typeof COPILOT_TOKEN_ENV_NAMES)[number];
+type CredentialOptions = Readonly<Record<string, unknown>>;
 
 /**
  * Server-owned credential access. OpenCode and Copilot use their native V2
@@ -16,6 +24,7 @@ export interface CredentialReader {
  */
 export function createCredentialReader(
   ctx: Pick<Plugin.Context, "integration">,
+  options: CredentialOptions = {},
 ): CredentialReader {
   return {
     async goApiKey() {
@@ -26,13 +35,28 @@ export function createCredentialReader(
     async copilot() {
       const access = await integrationAccessToken(ctx, COPILOT_INTEGRATION_ID);
       if (access) return access;
-      for (const name of ["GITHUB_TOKEN", "COPILOT_TOKEN", "COPILOT_GITHUB_TOKEN"]) {
+
+      const preferredName = copilotTokenEnvName(options.copilotTokenEnv);
+      if (preferredName) {
+        const preferred = process.env[preferredName]?.trim();
+        if (preferred) return preferred;
+      }
+
+      for (const name of COPILOT_TOKEN_ENV_NAMES) {
+        if (name === preferredName) continue;
         const value = process.env[name]?.trim();
         if (value) return value;
       }
       return null;
     },
   };
+}
+
+function copilotTokenEnvName(value: unknown): CopilotTokenEnvName | null {
+  return typeof value === "string" &&
+    (COPILOT_TOKEN_ENV_NAMES as readonly string[]).includes(value)
+    ? value as CopilotTokenEnvName
+    : null;
 }
 
 async function integrationAccessToken(

@@ -198,7 +198,7 @@ function setupHint(providerID: ProviderID): string {
     case "opencode":
       return "Connect OpenCode; workspace budgets are required.";
     case "copilot":
-      return "Connect GitHub Copilot or configure a server token.";
+      return "Connect GitHub Copilot (preferred), or configure a PAT in the server environment.";
   }
 }
 
@@ -209,6 +209,6 @@ function setupInstructions(providerID: ProviderID): string {
     case "opencode":
       return "Use /connect to connect your OpenCode account. Zen budgets appear when budgets are configured for that workspace.";
     case "copilot":
-      return "Use /connect to connect GitHub Copilot, or set GITHUB_TOKEN, COPILOT_TOKEN, or COPILOT_GITHUB_TOKEN in the OpenCode server environment. Budget Maxxer does not collect or store credentials.";
+      return "Use /connect to connect GitHub Copilot (preferred). For a PAT fallback on the shared service, set the token in the service environment with `opencode service set env COPILOT_TOKEN \"$COPILOT_TOKEN\"`, then run `opencode service restart`. The copilotTokenEnv plugin option selects which supported variable name to prefer. This stores the token in local service configuration; treat it as sensitive. Budget Maxxer does not collect or store credentials.";
   }
 }

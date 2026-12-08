@@ -201,8 +201,44 @@ edits should not require restarting the shared background service.
 Go uses the V2 OpenCode integration connection first, then `OPENCODE_API_KEY` from
 the server environment. Zen/Console budgets use the connected account available
 to the TUI client and require `/connect`. Copilot uses the V2
-`github-copilot` integration connection first, then `GITHUB_TOKEN` or
-`COPILOT_TOKEN`.
+`github-copilot` integration connection first. For PAT fallback, the server can
+read `GITHUB_TOKEN`, `COPILOT_TOKEN`, or `COPILOT_GITHUB_TOKEN`; `copilotTokenEnv`
+can select which supported name to check first.
+
+Configure the non-secret environment variable name in the existing plugin entry;
+do not add a second entry for the same plugin:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "opencode-budget-maxxer",
+      "options": {
+        "copilotTokenEnv": "COPILOT_TOKEN",
+      },
+    },
+  ],
+}
+```
+
+Replace `package` with the package or local directory already used by your
+configuration. The option contains only the variable name, never the token
+value; native `/connect` credentials remain preferred.
+
+The shared OpenCode service does not inherit environment variables from a TUI
+shell. To make the PAT available to it, set the service environment and restart
+the service:
+
+```sh
+opencode service set env COPILOT_TOKEN "$COPILOT_TOKEN"
+opencode service restart
+```
+
+This keeps the literal token out of shell history, but OpenCode receives it as a
+command argument and saves it in the service environment configuration. Treat
+that setting as sensitive; it is not a credential vault. The selected variable
+must match `copilotTokenEnv`.
 
 For the V2 target, provider requests and credentials belong to the server.
 Environment values in a new TUI shell do not update an already-running shared

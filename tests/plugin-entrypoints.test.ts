@@ -79,7 +79,7 @@ describe("V2 entrypoints", () => {
         },
       ],
     });
-    const select = vi.fn().mockResolvedValue("opencode-go");
+    const select = vi.fn().mockResolvedValue("copilot");
     const alert = vi.fn().mockResolvedValue(undefined);
     const context = {
       client: {
@@ -135,9 +135,11 @@ describe("V2 entrypoints", () => {
       ],
     }));
     expect(alert).toHaveBeenCalledWith(expect.objectContaining({
-      title: "OpenCode Go setup",
-      message: expect.stringContaining("OPENCODE_API_KEY"),
+      title: "GitHub Copilot setup",
+      message: expect.stringContaining("opencode service set env COPILOT_TOKEN"),
     }));
+    expect(alert.mock.calls[0]![0].message).toContain("opencode service restart");
+    expect(alert.mock.calls[0]![0].message).toContain("/connect");
     expect(setOverride).not.toHaveBeenCalled();
   });
 

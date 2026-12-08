@@ -25,9 +25,11 @@ Use the configured plugin entry's `options`, read through `ctx.options`:
 }
 ```
 
-This is an illustrative option, not an implemented Budget Maxxer setting. Validate
-supported options with explicit defaults. Do not put arbitrary plugin settings
-in the host's `experimental` namespace or invent a general config mutation hook.
+Budget Maxxer implements `copilotTokenEnv` as a non-secret selector for one of
+`GITHUB_TOKEN`, `COPILOT_TOKEN`, or `COPILOT_GITHUB_TOKEN`. Never put the token
+value in plugin options. Validate supported options with explicit defaults. Do
+not put arbitrary plugin settings in the host's `experimental` namespace or
+invent a general config mutation hook.
 
 ## Configuration Files
 
