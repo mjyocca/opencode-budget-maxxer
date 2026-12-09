@@ -60,6 +60,7 @@
     "src/providers/opencode-go/go.types.ts",
     "src/providers/copilot/copilot.fetch.ts",
     "src/providers/copilot/copilot.types.ts",
+    "src/providers/opencode-zen/budgets.ts",
     "README.md",
     "LICENSE"
   ],

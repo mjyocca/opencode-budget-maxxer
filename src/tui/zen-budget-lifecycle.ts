@@ -1,35 +1,14 @@
-import type { ZenBudgetSummary } from "./renderers.tsx";
-
-export interface ZenLimitsInfo {
-  budgets?: readonly ZenBudgetSummary[];
-}
+import {
+  normalizeZenBudgets,
+  type ZenBudgetSummary,
+  type ZenUsageLimits,
+} from "../providers/opencode-zen/budgets.ts";
 
 export interface ZenBudgetLifecycleOptions {
-  fetchLimits: (signal: AbortSignal) => Promise<ZenLimitsInfo | null>;
+  fetchLimits: (signal: AbortSignal) => Promise<ZenUsageLimits | null>;
   onData: (accountAvailable: boolean, budgets: ZenBudgetSummary[], changed: boolean) => void;
   onError: (error: string) => void;
   refreshIntervalMs?: number;
-}
-
-export function normalizeZenBudgets(info: ZenLimitsInfo | null): ZenBudgetSummary[] {
-  if (info === null) return [];
-  const seen = new Set<string>();
-  const result: ZenBudgetSummary[] = [];
-  for (const budget of info.budgets ?? []) {
-    if (seen.has(budget.id)) continue;
-    seen.add(budget.id);
-    result.push({
-      id: budget.id,
-      limit: budget.limit,
-      spent: budget.spent,
-      scope: budget.scope,
-      per: budget.per,
-      coverage: budget.coverage,
-      shared: budget.shared,
-      resetsAt: budget.resetsAt,
-    });
-  }
-  return result;
 }
 
 /**

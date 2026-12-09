@@ -1,6 +1,6 @@
 import type { Plugin as Tui } from "@opencode/plugin/tui";
 import { createRenderEffect, createSignal, onCleanup } from "solid-js";
-import type { ZenBudgetSummary } from "./renderers.tsx";
+import type { ZenBudgetSummary } from "../providers/opencode-zen/budgets.ts";
 import { subscribeZenBudgetEvents } from "./event-subscriptions.ts";
 import { createZenBudgetLifecycle } from "./zen-budget-lifecycle.ts";
 import { fetchZenLimitsWithNullRetry } from "./zen-budget-loader.ts";

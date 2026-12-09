@@ -5,7 +5,10 @@ import {
   type ProviderID,
 } from "../lib/core/providers.ts";
 import type { BudgetSnapshot, ServerProviderState } from "../rpc.ts";
-import type { ZenBudgetSummary } from "./renderers.tsx";
+import {
+  peakZenBudgetUsagePercent,
+  type ZenBudgetSummary,
+} from "../providers/opencode-zen/budgets.ts";
 
 export interface ZenBudgetViewModel {
   loaded: boolean;
@@ -29,11 +32,7 @@ export function summarizeZenBudgets(zen: ZenBudgetViewModel): string {
   if (!zen.loaded) return "Loading budgets…";
   if (!zen.accountAvailable) return "Account unavailable · connect with /connect";
   if (zen.budgets.length === 0) return "No budgets configured";
-  const peak = Math.max(...zen.budgets.map(budget =>
-    budget.limit > 0
-      ? Math.min(100, Math.max(0, Math.round((budget.spent / budget.limit) * 100)))
-      : 0,
-  ));
+  const peak = peakZenBudgetUsagePercent(zen.budgets) ?? 0;
   return `${zen.budgets.length} budget${zen.budgets.length === 1 ? "" : "s"} · peak ${peak}% used`;
 }
 

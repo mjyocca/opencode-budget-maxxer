@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ZenBudgetSummary } from "../../src/tui/renderers.tsx";
-import {
-  createZenBudgetLifecycle,
-  normalizeZenBudgets,
-} from "../../src/tui/zen-budget-lifecycle.ts";
+import type { ZenBudgetSummary } from "../../src/providers/opencode-zen/budgets.ts";
+import { createZenBudgetLifecycle } from "../../src/tui/zen-budget-lifecycle.ts";
 
 const budget: ZenBudgetSummary = {
   id: "workspace",
@@ -30,11 +27,6 @@ async function flushPromises() {
 
 describe("Zen budget lifecycle", () => {
   afterEach(() => vi.useRealTimers());
-
-  it("normalizes duplicate workspace budgets and represents a missing account", () => {
-    expect(normalizeZenBudgets({ budgets: [budget, budget] })).toEqual([budget]);
-    expect(normalizeZenBudgets(null)).toEqual([]);
-  });
 
   it("queues refreshes, suppresses unchanged budgets, and stops its timer", async () => {
     vi.useFakeTimers();

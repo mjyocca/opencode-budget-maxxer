@@ -5,6 +5,7 @@ import { For, Show } from "solid-js";
 import type { ResolvedTheme } from "@opencode/theme/tui";
 import type { GoRateLimit } from "../providers/opencode-go/go.types.ts";
 import type { CopilotUsage } from "../providers/copilot/copilot.types.ts";
+import type { ZenBudgetSummary } from "../providers/opencode-zen/budgets.ts";
 
 type Theme = ResolvedTheme;
 
@@ -68,20 +69,6 @@ export function renderGoQuota(data: GoRateLimit, theme: Theme) {
       {window("Monthly", data.monthly)}
     </box>
   );
-}
-
-export interface ZenBudgetSummary {
-  id: string;
-  limit: number;
-  spent: number;
-  /** `each` limits every member separately; `combined` pools everyone's spend. */
-  scope: "each" | "combined";
-  /** `set` counts spend across the budget's models; `model` limits each model. */
-  per: "set" | "model";
-  coverage: "all" | "models";
-  /** True when everyone in the workspace pools spend against this budget. */
-  shared: boolean;
-  resetsAt: number;
 }
 
 function budgetLabel(budget: ZenBudgetSummary): string {

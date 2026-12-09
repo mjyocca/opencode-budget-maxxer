@@ -45,8 +45,11 @@ sidebar.content
 ```
 
 The TUI must not import credential discovery, provider factories, polling, or
-server filesystem state. Shared provider labels and aliases should be lightweight
-data, not an import path that initializes server implementations.
+server filesystem state. It may import dependency-free provider-domain types and
+pure normalization/calculation helpers; keep host API calls and lifecycle
+management in the owning server or TUI layer. Shared provider labels and aliases
+should be lightweight data, not an import path that initializes server
+implementations.
 
 `src/lib/core/providers.ts` is the shared provider catalog for canonical IDs,
 aliases, display/setup metadata, quota kind, and data source. RPC snapshots contain
