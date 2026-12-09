@@ -1,10 +1,10 @@
 # OpenCode Plugin Architecture
 
-This reference describes Budget Maxxer's V2 architecture and the boundaries to
-preserve during migration. The server quota service, shared RPC contract, reactive
-sidebar, and `/budget:show` command are implemented against 2.4.4. Headless package
-rendering and plugin registration are checked; live quota responses and interactive
-TUI behavior still need host validation.
+This reference describes Budget Maxxer's current V2 architecture and the
+boundaries to preserve. The server quota service, shared RPC contract, reactive
+sidebar, and provider commands are implemented against 2.4.4. Source checks,
+registration-helper tests, and headless package rendering pass; live quota
+responses and interactive TUI behavior still need host validation.
 
 Use the [official plugin guide](https://opencode.ai/docs/build/plugins) and the
 target release's exported types for API details. This document deliberately does
@@ -61,10 +61,10 @@ Keep fresh quota state in server memory and ordinary persistent preferences in
 plugin storage. Verify storage scope and concurrency before choosing keys.
 Storage is not an assumed secure credential vault.
 
-The existing cache file is a migration input, not a cross-process transport.
-Its in-memory mutex cannot prevent separate processes overwriting each other.
-Import old overrides deliberately and idempotently; do not treat cached quota as
-fresh or silently associate it with a different account.
+The read-only legacy importer treats the old cache file as a migration input, not
+a cross-process transport. Its in-memory mutex cannot prevent separate processes
+overwriting each other. Import old overrides deliberately and idempotently; do not
+treat cached quota as fresh or silently associate it with a different account.
 
 ## Server Lifecycle
 

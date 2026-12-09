@@ -3,11 +3,11 @@
 Provider usage limits and budgets for OpenCode Go, OpenCode Zen/Console, and
 GitHub Copilot, displayed in the terminal sidebar with per-session selection.
 
-> **V2 migration in progress.** The server quota service, RPC contract, reactive
-> sidebar, and `/budget:show` provider selector are implemented for OpenCode
-> 2.4.4. The packed package passes a headless rendering smoke test, but the
-> interactive workflow and live provider responses still need validation in an
-> OpenCode TUI. Legacy setup helpers remain in the checkout.
+> **V2 implementation.** The server quota service, RPC contract, reactive
+> sidebar, `/budget:show`, and `/budget:setup` are implemented for OpenCode 2.4.4.
+> Source checks and packed-package headless rendering pass, but interactive
+> behavior and live provider responses have not yet been validated in an OpenCode
+> TUI.
 
 ## Features
 
@@ -16,11 +16,13 @@ The V2 implementation currently provides:
 - Provider-specific quota bars, usage, and reset information.
 - Per-session selection through `/budget:show`, including manual overrides.
 - Automatic following of the provider used by the session.
+- All-provider overview through `Ctrl+Alt+O` or “Toggle budget overview.”
 - Official Go usage meters, OpenCode workspace budgets, and Copilot quota data.
 
 The V2 implementation preserves provider quota displays and per-session selection
 through the official sidebar, selected-model following, and server-to-TUI RPC.
-Setup commands and live-host validation remain pending.
+Use `/budget:setup` for provider status and setup guidance; live-host validation
+remains pending.
 
 Go uses the documented `/inference/go/v1/usage` API with the connected OpenCode
 account (or `OPENCODE_API_KEY`). OpenCode Zen/Console displays configured
@@ -85,9 +87,10 @@ stale `dist/` build the package exports no longer reference. When the config
 changed, they also note that a long-running background service can cache the
 previous plugin entrypoints; `opencode service restart` re-resolves them.
 
-At this checkpoint the sidebar displays a migration notice only. The package
-has source/type-check and headless rendering coverage, but has not been exercised
-inside an actual OpenCode host.
+The plugin displays provider quota data and workspace budgets in its sidebar and
+provides `/budget:show`, `/budget:setup`, and the overview toggle. These behaviors
+have source, type-check, and headless rendering coverage, but have not been
+exercised inside an actual OpenCode host.
 
 The default user configuration directory is `~/.config/opencode` on all platforms,
 including macOS. The helper honors `OPENCODE_CONFIG_DIR` first, then
@@ -151,12 +154,11 @@ Bun >=1.3.14 and npm. Run commands from the repository root:
 pnpm install
 pnpm run build:check
 pnpm test
+pnpm run check:package
 ```
 
-The public entrypoints are type-checked against `@opencode/plugin@2.4.4`.
-Development-only V1 type dependencies remain for unported helpers and currently
-produce a legacy keymap peer warning; they are not in the published runtime graph.
-They must be removed before the migration is complete.
+The public entrypoints are type-checked against `@opencode/plugin@2.4.4`. The
+project also enables `noUncheckedIndexedAccess` and `noImplicitOverride`.
 
 ### Current Scripts
 
@@ -170,9 +172,11 @@ They must be removed before the migration is complete.
 | `pnpm test:watch` | Run tests in watch mode |
 | `pnpm plugin:install` / `plugin:uninstall` | Register/unregister this directory once for both V2 parts |
 | `pnpm dev:install` / `dev:uninstall` | Aliases for the unified registration workflow |
-| `pnpm debug` | Launch through a legacy script whose flags still need migration |
+| `pnpm debug` | Launch OpenCode with debug logging; redirects stderr to `opencode-debug.log` |
+| `pnpm debug:tail` | Follow `opencode-debug.log` |
 
-The debug script still needs migration; registration helpers now use V2 syntax.
+The debug launcher is a generic OpenCode wrapper, not part of the retired V1
+provider implementation.
 
 As an alternative to writing config, `.env.local.example` generates native inline
 config with an absolute checkout directory:
@@ -279,20 +283,20 @@ Current code locations:
 ```text
 src/
   index.ts          V2 server quota service, polling, and RPC handlers
-  tui.tsx           Official sidebar slot and /budget:show command
+  tui.tsx           Official sidebar slot and provider commands
   rpc.ts            Validated snapshot, override, refresh, and event contract
-  cache.ts          Legacy quota/session file bridge
-  providers/        V2 server fetch adapters plus legacy helpers
-  tui/              Meter and provider renderers
-  lib/              Shared utilities, setup, and V1 integration helpers
+  server/           Credentials, provider adapters, quota service, and legacy importer
+  providers/        Go/Copilot fetch adapters and pure Zen budget domain logic
+  tui/              Snapshot and Zen lifecycles, view models, and renderers
+  lib/              Shared provider contracts, metadata, and HTTP/runtime utilities
 tests/              Provider, package, entrypoint, and utility tests
-scripts/            Unified V2 registration, package smoke test, legacy debug helper
+scripts/            Unified V2 registration, package smoke test, debug launcher
 ```
 
 The V2 data path uses server-owned quota state and persistent overrides, a shared
-validated RPC contract, and a reactive TUI using `sidebar.content`. The legacy
-cache's in-memory mutex does not synchronize separate processes and is no longer
-the TUI transport.
+validated RPC contract, and a reactive TUI using `sidebar.content`. The
+read-only legacy override importer migrates old user data; quota snapshots are
+not transported through cache files.
 
 For boundaries, lifecycle, migration caveats, and authoritative API links, read
 [OpenCode Plugin Architecture](docs/instructions/opencode-plugin-architecture.md)
@@ -307,8 +311,9 @@ instructions live in [AGENTS.md](AGENTS.md).
 | `./tui` | `src/tui.tsx` |
 | `./rpc` | `src/rpc.ts` |
 
-The published runtime graph includes the V2 service, provider fetchers, shared
-metadata, and TUI renderers. Legacy setup/auth wrappers remain outside that graph.
+The published runtime graph includes the V2 service, provider fetchers, pure Zen
+budget domain logic, shared metadata, and TUI renderers. The read-only legacy
+override importer remains for existing user cache data.
 
 ## Specifications
 

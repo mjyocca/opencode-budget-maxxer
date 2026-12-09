@@ -55,10 +55,11 @@ of documentation, testing, or implementation work.
   V1 provider-class, hook-composition, or cache-transport layers.
 - `src/server/legacy-import.ts` reads old override data once through the V2
   service; it never writes, deletes, or treats cached quota as fresh.
-- V2 target: server-owned polling and credentials, a validated shared RPC contract,
-  and a TUI that reads snapshots/events rather than server files.
+- V2 architecture: server-owned polling and credentials, a validated shared RPC
+  contract, and a TUI that reads snapshots/events rather than server files.
 - Keep shared metadata/contracts free of server initialization and credentials.
-  TUI code must not import provider factories, polling, or auth implementations.
+  TUI code may import dependency-free provider-domain models and pure calculations,
+  but must not import provider factories, polling, or auth implementations.
 - Preserve provider parsers and quota meaning unless tests demonstrate a change
   is needed. Go's `/inference/go/v1/usage` and Console `usage.limits` contracts are
   documented APIs; Copilot's quota endpoint remains an internal upstream dependency.
