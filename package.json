@@ -50,6 +50,7 @@
     "src/lib/core/provider-adapter.ts",
     "src/lib/core/providers.ts",
     "src/lib/core/provider-result.ts",
+    "src/lib/core/storage.ts",
     "src/lib/http/fetch.ts",
     "src/lib/http/errors.ts",
     "src/lib/core/runtime-paths.ts",

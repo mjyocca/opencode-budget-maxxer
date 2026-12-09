@@ -6,6 +6,7 @@ import {
 import type { ProviderFetchOptions } from "../../src/lib/core/provider-adapter.ts";
 import { failed, notAttempted, succeeded } from "../../src/lib/core/provider-result.ts";
 import type { ProviderResult } from "../../src/lib/core/provider-result.ts";
+import type { JsonKeyValueStorage, JsonValue } from "../../src/lib/core/storage.ts";
 import type { CopilotUsage } from "../../src/providers/copilot/copilot.types.ts";
 import type { GoRateLimit } from "../../src/providers/opencode-go/go.types.ts";
 import type { ServerProviderAdapterMap } from "../../src/server/provider-adapters.ts";
@@ -16,15 +17,21 @@ const goUsage: GoRateLimit = {
   monthly: null,
 };
 
+function createStorageMock() {
+  return {
+    get: vi.fn(async (_key: string): Promise<JsonValue | undefined> => undefined),
+    set: vi.fn(async (_key: string, _value: JsonValue): Promise<void> => {}),
+  } satisfies JsonKeyValueStorage;
+}
+
+type StorageMock = ReturnType<typeof createStorageMock>;
+
 function serviceWith(
   fetch: (
     credential: string,
     options: ProviderFetchOptions,
   ) => Promise<ProviderResult<GoRateLimit>>,
-  storage = {
-    get: vi.fn().mockResolvedValue(null),
-    set: vi.fn().mockResolvedValue(undefined),
-  },
+  storage: StorageMock = createStorageMock(),
   legacyImport: () => {
     imported: Record<string, "opencode-go" | "opencode" | "copilot">;
     skipped: number;
@@ -46,7 +53,7 @@ function serviceWith(
     },
   } satisfies ServerProviderAdapterMap;
   const service = createQuotaService({
-    storage: storage as never,
+    storage,
     credentials,
     adapters,
     legacyImport,
@@ -243,13 +250,12 @@ describe("quota service change notifications", () => {
   });
 
   it("restores a durably saved override after a service restart", async () => {
-    const durable = new Map<string, unknown>();
-    const storage = {
-      get: vi.fn(async (key: string) => durable.get(key)),
-      set: vi.fn(async (key: string, value: unknown) => {
-        durable.set(key, value);
-      }),
-    };
+    const durable = new Map<string, JsonValue>();
+    const storage = createStorageMock();
+    storage.get.mockImplementation(async (key: string) => durable.get(key));
+    storage.set.mockImplementation(async (key: string, value: JsonValue) => {
+      durable.set(key, value);
+    });
     const first = serviceWith(async () => succeeded(goUsage), storage);
     const second = serviceWith(async () => succeeded(goUsage), storage);
     try {
@@ -268,12 +274,10 @@ describe("quota service change notifications", () => {
   });
 
   it("does not mark legacy overrides imported until they are durably saved", async () => {
-    const storage = {
-      get: vi.fn().mockResolvedValue(null),
-      set: vi.fn(async (key: string) => {
-        if (key === "overrides:v1") throw new Error("storage unavailable");
-      }),
-    };
+    const storage = createStorageMock();
+    storage.set.mockImplementation(async (key: string) => {
+      if (key === "overrides:v1") throw new Error("storage unavailable");
+    });
     const { service } = serviceWith(
       async () => succeeded(goUsage),
       storage,

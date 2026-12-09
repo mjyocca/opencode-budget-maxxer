@@ -58,8 +58,10 @@ remain direct usage-limits reads and are not represented as server `unconfigured
 states.
 
 Keep fresh quota state in server memory and ordinary persistent preferences in
-plugin storage. Verify storage scope and concurrency before choosing keys.
-Storage is not an assumed secure credential vault.
+plugin storage. The quota service depends on the JSON storage port in
+`src/lib/core/storage.ts`; the server entrypoint injects `ctx.storage`. Verify
+storage scope and concurrency before choosing keys. Storage is not an assumed
+secure credential vault or transaction API.
 
 The read-only legacy importer treats the old cache file as a migration input, not
 a cross-process transport. Its in-memory mutex cannot prevent separate processes

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import type { Plugin } from "@opencode/plugin";
 import {
   SERVER_PROVIDER_IDS,
   isProviderID,
@@ -8,6 +7,7 @@ import {
   type ServerProviderID,
 } from "../lib/core/providers.ts";
 import type { ProviderFetchOptions } from "../lib/core/provider-adapter.ts";
+import type { JsonKeyValueStorage } from "../lib/core/storage.ts";
 import type {
   BudgetSnapshot,
   OverrideResult,
@@ -31,7 +31,7 @@ const consoleLogger: ServiceLogger = {
 };
 
 export interface QuotaServiceOptions {
-  storage: Plugin.Context["storage"];
+  storage: JsonKeyValueStorage;
   credentials: CredentialReader;
   adapters: ServerProviderAdapterMap;
   logger?: ServiceLogger;
