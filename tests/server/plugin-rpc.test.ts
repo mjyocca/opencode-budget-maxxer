@@ -14,6 +14,7 @@ afterEach(() => {
 type RpcHandlers = {
   getSnapshot: (input: unknown, context: unknown) => Promise<unknown>;
   setOverride: (input: unknown, context: unknown) => Promise<unknown>;
+  refresh: (input: unknown, context: unknown) => Promise<unknown>;
 };
 
 function pluginHarness(options?: {
@@ -87,6 +88,31 @@ function rpcContext() {
 }
 
 describe("server RPC session and persistence boundaries", () => {
+  it("rejects refresh requests for providers owned by the TUI", async () => {
+    vi.stubEnv("OPENCODE_API_KEY", "");
+    vi.stubEnv("GITHUB_TOKEN", "");
+    vi.stubEnv("COPILOT_TOKEN", "");
+    vi.stubEnv("COPILOT_GITHUB_TOKEN", "");
+    const harness = pluginHarness();
+    const cleanup = await harness.start();
+    try {
+      const context = rpcContext();
+      const result = await harness.handlers().refresh(
+        { providerID: "opencode" },
+        context,
+      );
+
+      expect(result).toMatchObject({ type: "unsupported_provider" });
+      expect(context.error).toHaveBeenCalledWith(
+        "unsupported_provider",
+        "Provider refresh is managed by the TUI",
+        { providerID: "opencode" },
+      );
+    } finally {
+      await cleanup?.();
+    }
+  });
+
   it("rejects snapshot and override access when the session is in another location", async () => {
     vi.stubEnv("OPENCODE_API_KEY", "");
     vi.stubEnv("GITHUB_TOKEN", "");

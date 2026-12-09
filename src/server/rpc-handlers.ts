@@ -1,10 +1,18 @@
 import type { Plugin } from "@opencode/plugin";
-import { isProviderID } from "../lib/core/providers.ts";
+import { isProviderID, isServerProviderID } from "../lib/core/providers.ts";
 import type { QuotaService } from "./quota-service.ts";
 import { OverridePersistenceError } from "./quota-service.ts";
 import { BudgetRpc } from "../rpc.ts";
 
-type SessionLocationIssue = "unavailable" | "mismatch" | null;
+type SessionLocationError =
+  | {
+    code: "session_unavailable";
+    message: "Could not verify the session's location";
+  }
+  | {
+    code: "session_location_mismatch";
+    message: "Session does not belong to this plugin location";
+  };
 
 export async function registerBudgetRpc(
   ctx: Plugin.Context,
@@ -14,21 +22,8 @@ export async function registerBudgetRpc(
     async getSnapshot(input, context) {
       const { sessionID } = input as { sessionID: string };
       await service.start();
-      const issue = await sessionLocationIssue(ctx, sessionID, context.signal);
-      if (issue === "unavailable") {
-        return context.error(
-          "session_unavailable",
-          "Could not verify the session's location",
-          { sessionID },
-        );
-      }
-      if (issue === "mismatch") {
-        return context.error(
-          "session_location_mismatch",
-          "Session does not belong to this plugin location",
-          { sessionID },
-        );
-      }
+      const issue = await sessionLocationError(ctx, sessionID, context.signal);
+      if (issue) return context.error(issue.code, issue.message, { sessionID });
       return service.getSnapshot(sessionID);
     },
     async setOverride(input, context) {
@@ -44,21 +39,8 @@ export async function registerBudgetRpc(
         );
       }
       await service.start();
-      const issue = await sessionLocationIssue(ctx, sessionID, context.signal);
-      if (issue === "unavailable") {
-        return context.error(
-          "session_unavailable",
-          "Could not verify the session's location",
-          { sessionID },
-        );
-      }
-      if (issue === "mismatch") {
-        return context.error(
-          "session_location_mismatch",
-          "Session does not belong to this plugin location",
-          { sessionID },
-        );
-      }
+      const issue = await sessionLocationError(ctx, sessionID, context.signal);
+      if (issue) return context.error(issue.code, issue.message, { sessionID });
       try {
         return await service.setOverride(sessionID, providerID);
       } catch (error) {
@@ -81,25 +63,38 @@ export async function registerBudgetRpc(
           { providerID },
         );
       }
+      if (providerID !== undefined && !isServerProviderID(providerID)) {
+        return context.error(
+          "unsupported_provider",
+          "Provider refresh is managed by the TUI",
+          { providerID },
+        );
+      }
       return service.refresh(providerID);
     },
   });
 }
 
-async function sessionLocationIssue(
+async function sessionLocationError(
   ctx: Plugin.Context,
   sessionID: string,
   signal?: AbortSignal,
-): Promise<SessionLocationIssue> {
+): Promise<SessionLocationError | null> {
   try {
     const session = signal
       ? await ctx.session.get({ sessionID }, { signal })
       : await ctx.session.get({ sessionID });
     return session.location.directory === ctx.location.directory
       ? null
-      : "mismatch";
+      : {
+        code: "session_location_mismatch",
+        message: "Session does not belong to this plugin location",
+      };
   } catch (error) {
     if (signal?.aborted) throw error;
-    return "unavailable";
+    return {
+      code: "session_unavailable",
+      message: "Could not verify the session's location",
+    };
   }
 }

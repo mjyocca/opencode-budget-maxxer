@@ -9,11 +9,26 @@ export async function fetchWithTimeout(
   options: RequestInit,
   timeoutMs: number,
 ): Promise<Response> {
-  return withTimeout(
-    fetch(url, options),
-    timeoutMs,
-    `Request to ${url} timed out after ${timeoutMs}ms`,
-  );
+  const controller = new AbortController();
+  const parentSignal = options.signal;
+  const abortFromParent = () => controller.abort(parentSignal?.reason);
+  if (parentSignal) {
+    if (parentSignal.aborted) abortFromParent();
+    else parentSignal.addEventListener("abort", abortFromParent, { once: true });
+  }
+
+  try {
+    return await withTimeout(
+      fetch(url, { ...options, signal: controller.signal }),
+      timeoutMs,
+      `Request to ${url} timed out after ${timeoutMs}ms`,
+      () => controller.abort(),
+    );
+  } finally {
+    if (parentSignal) {
+      parentSignal.removeEventListener("abort", abortFromParent);
+    }
+  }
 }
 
 /**

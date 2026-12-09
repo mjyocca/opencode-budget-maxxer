@@ -2,7 +2,7 @@
 
 import type { Plugin } from "@opencode/plugin/tui";
 import type { Accessor } from "solid-js";
-import { BudgetMeterView } from "./BudgetMeterView.tsx";
+import { BudgetMeterView } from "./components/BudgetMeterView.tsx";
 
 export interface BudgetSidebarState {
   overrideRevision: Accessor<number>;

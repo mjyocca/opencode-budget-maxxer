@@ -7,7 +7,7 @@ import { createComponent } from "solid-js";
 import { createSignal } from "solid-js";
 import server from "../src/index.ts";
 import tui from "../src/tui.tsx";
-import { ProviderOverview } from "../src/tui/BudgetMeterView.tsx";
+import { ProviderOverview } from "../src/tui/components/ProviderOverview.tsx";
 import { BudgetRpc } from "../src/rpc.ts";
 import { PLUGIN_ID } from "../src/lib/core/constants.ts";
 import { SERVER_PROVIDER_IDS } from "../src/lib/core/providers.ts";
@@ -186,6 +186,7 @@ describe("V2 entrypoints", () => {
       "refresh",
     ]);
     expect(Object.keys(BudgetRpc.events)).toEqual(["updated"]);
+    expect(BudgetRpc.methods.refresh.errors).toHaveProperty("unsupported_provider");
   });
 
   it("uses discriminated server states with provider-specific quota schemas", () => {

@@ -222,6 +222,12 @@ export const BudgetRpc = Rpc.define({
           required: ["providerID"],
           additionalProperties: false,
         },
+        unsupported_provider: {
+          type: "object",
+          properties: { providerID: { type: "string" } },
+          required: ["providerID"],
+          additionalProperties: false,
+        },
       },
     },
   },

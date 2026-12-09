@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { testRender } from "@opentui/solid";
+import { createComponent } from "solid-js";
 import type { ResolvedTheme } from "@opencode/theme/tui";
-import { renderGoQuota, renderZenBudgets } from "../src/tui/renderers.tsx";
+import { GoQuota } from "../src/tui/components/GoQuota.tsx";
+import { ZenBudgets } from "../src/tui/components/ZenBudgets.tsx";
 
 const theme = {
   text: {
@@ -15,14 +17,17 @@ const theme = {
   },
 } as unknown as ResolvedTheme;
 
-describe("quota renderers", () => {
+describe("quota components", () => {
   it("shows rate-limited Go state from the official meter", async () => {
     const view = await testRender(
-      () => renderGoQuota({
-        rolling5h: { usagePercent: 100, resetInSec: 1800, limited: true },
-        weekly: null,
-        monthly: null,
-      }, theme),
+      () => createComponent(GoQuota, {
+        data: {
+          rolling5h: { usagePercent: 100, resetInSec: 1800, limited: true },
+          weekly: null,
+          monthly: null,
+        },
+        theme,
+      }),
       { width: 70, height: 7 },
     );
     try {
@@ -38,16 +43,19 @@ describe("quota renderers", () => {
 
   it("shows official budget spend, limit, percentage, and reset", async () => {
     const view = await testRender(
-      () => renderZenBudgets([{
-        id: "brk_one",
-        limit: 20,
-        spent: 4,
-        scope: "each",
-        per: "set",
-        coverage: "all",
-        shared: false,
-        resetsAt: Date.now() + 60 * 60 * 1000,
-      }], theme),
+      () => createComponent(ZenBudgets, {
+        budgets: [{
+          id: "brk_one",
+          limit: 20,
+          spent: 4,
+          scope: "each",
+          per: "set",
+          coverage: "all",
+          shared: false,
+          resetsAt: Date.now() + 60 * 60 * 1000,
+        }],
+        theme,
+      }),
       { width: 70, height: 8 },
     );
     try {
@@ -65,7 +73,7 @@ describe("quota renderers", () => {
 
   it("labels budgets with equal spend by their distinct rules", async () => {
     const view = await testRender(
-      () => renderZenBudgets([
+      () => createComponent(ZenBudgets, { budgets: [
         {
           id: "brk_set",
           limit: 50,
@@ -96,7 +104,7 @@ describe("quota renderers", () => {
           shared: true,
           resetsAt: Date.now() + 20 * 86_400_000,
         },
-      ], theme),
+      ], theme }),
       { width: 70, height: 18 },
     );
     try {
@@ -112,7 +120,7 @@ describe("quota renderers", () => {
 
   it("numbers budgets that share the same rule label", async () => {
     const view = await testRender(
-      () => renderZenBudgets([
+      () => createComponent(ZenBudgets, { budgets: [
         {
           id: "brk_a",
           limit: 20,
@@ -133,7 +141,7 @@ describe("quota renderers", () => {
           shared: false,
           resetsAt: Date.now() + 86_400_000,
         },
-      ], theme),
+      ], theme }),
       { width: 70, height: 12 },
     );
     try {

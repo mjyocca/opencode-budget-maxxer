@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   SERVER_PROVIDER_IDS,
   isProviderID,
-  isServerProviderID,
   type ProviderID,
   type ServerProviderID,
 } from "../lib/core/providers.ts";
@@ -45,7 +44,7 @@ export interface QuotaService {
   start(): Promise<void>;
   getSnapshot(sessionID: string): BudgetSnapshot;
   setOverride(sessionID: string, providerID: string | null): Promise<OverrideResult>;
-  refresh(providerID?: string): Promise<RefreshResult>;
+  refresh(providerID?: ServerProviderID): Promise<RefreshResult>;
   subscribe(listener: (revision: number) => void): () => void;
   dispose(): Promise<void>;
 }
@@ -363,12 +362,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     },
 
     async refresh(providerID) {
-      if (providerID !== undefined && !isProviderID(providerID)) {
-        throw new Error(`Unknown provider: ${providerID}`);
-      }
-      const targets = providerID
-        ? isServerProviderID(providerID) ? [providerID] : []
-        : [...SERVER_PROVIDER_IDS];
+      const targets = providerID ? [providerID] : [...SERVER_PROVIDER_IDS];
       // Deduplicate: await an in-flight poll instead of starting a second one.
       await Promise.all(targets.map(id => states[id].inflight ?? cycle(id)));
       return { revision };
