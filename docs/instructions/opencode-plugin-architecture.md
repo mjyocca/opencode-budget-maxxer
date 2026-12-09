@@ -73,9 +73,13 @@ repeatable transforms. Setup owns polling, subscriptions, and cancellation;
 return cleanup for those resources. Dispose partially initialized resources on
 failure, and allow all provider cleanup attempts even if one fails.
 
-Provider adapters should receive the services they need, such as a logger,
-credential resolver, and quota result sink. Keep parsing logic independent of
-OpenCode initialization so it remains fixture-testable.
+The server entrypoint injects the typed adapter registry and credential reader
+into the quota service. `src/lib/core/provider-adapter.ts` owns the reusable
+provider port; `src/server/provider-adapters.ts` composes server-specific
+credentials and fetchers. The quota service owns shared polling, retries, state,
+and cleanup. Provider parsers remain independent of OpenCode initialization and
+fixture-testable. TUI-owned providers such as Zen do not implement this server
+adapter contract.
 
 Go uses the documented OpenCode usage endpoint with the native OpenCode
 integration token (or an explicit `OPENCODE_API_KEY` fallback). Zen/Console
