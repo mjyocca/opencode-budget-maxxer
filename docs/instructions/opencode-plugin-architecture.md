@@ -51,11 +51,17 @@ management in the owning server or TUI layer. Shared provider labels and aliases
 should be lightweight data, not an import path that initializes server
 implementations.
 
-`src/lib/core/providers.ts` is the shared provider catalog for canonical IDs,
-aliases, display/setup metadata, quota kind, and data source. RPC snapshots contain
-discriminated states only for server-polled providers; TUI-owned workspace budgets
-remain direct usage-limits reads and are not represented as server `unconfigured`
-states.
+Each `src/providers/<provider>/catalog.ts` owns its lightweight provider metadata.
+`src/lib/core/provider-catalog.ts` defines the shared source/capability contract,
+and `src/lib/core/providers.ts` explicitly composes entries into the canonical
+catalog used by both plugin parts. RPC snapshots contain discriminated states only
+for server-polled providers; TUI-owned workspace budgets remain direct
+usage-limits reads and are not represented as server `unconfigured` states.
+
+Shared budget state and snapshot types live in
+`src/lib/core/budget-contract.ts`; `src/rpc.ts` owns the validated wire schema
+and re-exports those types for package consumers. Keep the server service
+independent of the RPC schema module.
 
 Keep fresh quota state in server memory and ordinary persistent preferences in
 plugin storage. The quota service depends on the JSON storage port in
@@ -75,13 +81,14 @@ repeatable transforms. Setup owns polling, subscriptions, and cancellation;
 return cleanup for those resources. Dispose partially initialized resources on
 failure, and allow all provider cleanup attempts even if one fails.
 
-The server entrypoint injects the typed adapter registry and credential reader
-into the quota service. `src/lib/core/provider-adapter.ts` owns the reusable
-provider port; `src/server/provider-adapters.ts` composes server-specific
-credentials and fetchers. The quota service owns shared polling, retries, state,
-and cleanup. Provider parsers remain independent of OpenCode initialization and
-fixture-testable. TUI-owned providers such as Zen do not implement this server
-adapter contract.
+`src/index.ts` is the server plugin definition; `src/server/setup.ts` composes
+the typed adapter registry, credential reader, quota service, and RPC handlers.
+`src/server/rpc-handlers.ts` owns the RPC boundary and session-location checks.
+`src/lib/core/provider-adapter.ts` owns the reusable server-provider port;
+`src/server/provider-adapters.ts` composes server-specific credentials and
+fetchers. The quota service owns shared polling, retries, state, and cleanup.
+Provider parsers remain independent of OpenCode initialization and fixture-testable.
+TUI-owned providers such as Zen do not implement this server adapter contract.
 
 Go uses the documented OpenCode usage endpoint with the native OpenCode
 integration token (or an explicit `OPENCODE_API_KEY` fallback). Zen/Console
@@ -120,11 +127,13 @@ The official sidebar slot is `sidebar.content` (also `sidebar.footer`), register
 through `context.ui.slot`. Its input includes a required `sessionID`.
 Other slots have distinct inputs; consult the target SDK's slot map.
 
-Use `context.keymap.layer` for commands, `context.ui.dialog.select` for provider
-selection, `context.ui.toast.show` for notifications, and `usePlugin()` for context
-inside host-rendered components. Keep model, props, and semantic theme reads
-reactive. Resolve command session context from the current route even when the
-sidebar is hidden.
+`src/tui.tsx` composes command registration and the sidebar contribution from
+`src/tui/commands.ts` and `src/tui/sidebar.tsx`. Use `context.keymap.layer` for
+commands, `context.ui.dialog.select` for provider selection,
+`context.ui.toast.show` for notifications, and `usePlugin()` for context inside
+host-rendered components. Keep model, props, and semantic theme reads reactive.
+Resolve command session context from the current route even when the sidebar is
+hidden.
 
 Use Solid cleanup for component resources and returned setup cleanup for plugin
 resources. Do not wrap or inspect internal host prompt/renderable structures.

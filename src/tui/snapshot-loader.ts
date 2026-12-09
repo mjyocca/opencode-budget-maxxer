@@ -1,4 +1,4 @@
-import type { BudgetSnapshot } from "../rpc.ts";
+import type { BudgetSnapshot } from "../lib/core/budget-contract.ts";
 
 export interface SnapshotLoaderOptions {
   fetchSnapshot: (signal: AbortSignal) => Promise<BudgetSnapshot>;

@@ -4,7 +4,7 @@ import {
   PROVIDER_IDS,
   type ProviderID,
 } from "../lib/core/providers.ts";
-import type { BudgetSnapshot, ServerProviderState } from "../rpc.ts";
+import type { BudgetSnapshot, ServerProviderState } from "../lib/core/budget-contract.ts";
 import {
   peakZenBudgetUsagePercent,
   type ZenBudgetSummary,

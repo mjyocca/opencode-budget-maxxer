@@ -15,7 +15,7 @@ import type {
   RefreshResult,
   ServerProviderQuotaData,
   ServerProviderState,
-} from "../rpc.ts";
+} from "../lib/core/budget-contract.ts";
 import type { CredentialReader } from "./credentials.ts";
 import { readLegacyOverrides, type LegacyOverrides } from "./legacy-import.ts";
 import type { ServerProviderAdapterMap } from "./provider-adapters.ts";

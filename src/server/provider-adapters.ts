@@ -3,7 +3,7 @@ import type { ProviderAdapterMap } from "../lib/core/provider-adapter.ts";
 import { fetchCopilotUsage } from "../providers/copilot/copilot.fetch.ts";
 import { queryGoRateLimit } from "../providers/opencode-go/go.api.ts";
 import type { CredentialReader } from "./credentials.ts";
-import type { ServerProviderQuotaData } from "../rpc.ts";
+import type { ServerProviderQuotaData } from "../lib/core/budget-contract.ts";
 
 type ServerProviderDataByID = {
   [ID in ServerProviderID]: ServerProviderQuotaData<ID>;

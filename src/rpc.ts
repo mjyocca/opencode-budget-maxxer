@@ -3,63 +3,25 @@ import { PLUGIN_ID } from "./lib/core/constants.ts";
 import {
   PROVIDER_IDS,
   SERVER_PROVIDER_CATALOG,
-  type ProviderID,
   type ServerProviderDescriptor,
 } from "./lib/core/providers.ts";
-import type { GoRateLimit } from "./providers/opencode-go/go.types.ts";
-import type { CopilotUsage } from "./providers/copilot/copilot.types.ts";
+import type {
+  ProviderStatus,
+  ServerProviderState,
+} from "./lib/core/budget-contract.ts";
+import type { ProviderID } from "./lib/core/providers.ts";
 
-/** Provider-specific quota payload. Shapes are produced by the server parsers. */
-export type QuotaData = NonNullable<ServerProviderState["data"]>;
-
-export type ProviderStatus = "ok" | "loading" | "unconfigured" | "error";
-
-type QuotaForKind<Kind extends ServerProviderDescriptor["quotaKind"]> =
-  Kind extends "rolling-windows" ? GoRateLimit
-    : Kind extends "interaction-quota" ? CopilotUsage
-      : never;
-
-/** Server-polled states are discriminated by provider and retain their quota meaning. */
-export type ServerProviderState = {
-  [Descriptor in ServerProviderDescriptor as Descriptor["id"]]: {
-    providerID: Descriptor["id"];
-    status: ProviderStatus;
-    /** Epoch ms of the last successful fetch; null when never fetched. */
-    updatedAt: number | null;
-    /** True when the last poll failed or data is older than two poll intervals. */
-    stale: boolean;
-    /** Sanitized last error message; never contains credentials. */
-    error: string | null;
-    data: QuotaForKind<Descriptor["quotaKind"]> | null;
-  };
-}[ServerProviderDescriptor["id"]];
-
-export type ServerProviderQuotaData<ID extends ServerProviderDescriptor["id"]> =
-  QuotaForKind<Extract<ServerProviderDescriptor, { id: ID }>["quotaKind"]>;
-
-/** Retained as a public type alias; TUI-owned providers are not RPC states. */
-export type ProviderState = ServerProviderState;
-
-export interface BudgetSnapshot {
-  revision: number;
-  sessionID: string;
-  /** Durable per-session pin; null means follow the selected model. */
-  override: ProviderID | null;
-  providers: ServerProviderState[];
-}
-
-export interface OverrideResult {
-  revision: number;
-  override: ProviderID | null;
-}
-
-export interface RefreshResult {
-  revision: number;
-}
-
-export interface UpdatedEvent {
-  revision: number;
-}
+export type {
+  BudgetSnapshot,
+  OverrideResult,
+  ProviderState,
+  ProviderStatus,
+  QuotaData,
+  RefreshResult,
+  ServerProviderQuotaData,
+  ServerProviderState,
+  UpdatedEvent,
+} from "./lib/core/budget-contract.ts";
 
 const nullable = (schema: Record<string, unknown>) => ({
   anyOf: [schema, { type: "null" }],

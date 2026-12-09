@@ -10,7 +10,7 @@ import {
   PROVIDER_LABELS,
   type ProviderID,
 } from "../lib/core/providers.ts";
-import type { BudgetSnapshot, ServerProviderState } from "../rpc.ts";
+import type { BudgetSnapshot, ServerProviderState } from "../lib/core/budget-contract.ts";
 import { BudgetRpc } from "../rpc.ts";
 import {
   renderGoQuota,
