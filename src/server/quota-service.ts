@@ -15,7 +15,7 @@ import type {
   ServerProviderQuotaData,
   ServerProviderState,
 } from "../rpc.ts";
-import type { ProviderResult } from "../lib/provider/result-helpers.ts";
+import type { ProviderResult } from "../lib/core/provider-result.ts";
 import { queryGoRateLimit } from "../providers/opencode-go/go.api.ts";
 import { fetchCopilotUsage } from "../providers/copilot/copilot.fetch.ts";
 import type { CredentialReader } from "./credentials.ts";

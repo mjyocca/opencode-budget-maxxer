@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notAttempted, succeeded, failed, tryFetch } from "@/lib/provider/result-helpers";
+import { notAttempted, succeeded, failed, tryFetch } from "../../src/lib/core/provider-result.ts";
 
 describe("notAttempted", () => {
   it("returns attempted: false", () => {

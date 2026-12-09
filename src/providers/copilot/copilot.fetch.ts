@@ -1,14 +1,12 @@
 import { fetchWithTimeout } from "../../lib/http/fetch.ts";
-import { tryFetch } from "../../lib/provider/result-helpers.ts";
-import type { ProviderResult } from "../../lib/provider/result-helpers.ts";
+import { tryFetch, type ProviderResult } from "../../lib/core/provider-result.ts";
 import type { CopilotUsage, CopilotQuotaSnapshot } from "./copilot.types.ts";
 
 const BASE = "https://api.github.com";
 
 /**
  * Fetches Copilot quota with an explicit token. Credential resolution belongs
- * to the caller (server service or the legacy wrapper), keeping this module
- * free of auth-file/config dependencies.
+ * to the caller, keeping this module free of auth-file/config dependencies.
  */
 export async function fetchCopilotUsage(
   token: string,

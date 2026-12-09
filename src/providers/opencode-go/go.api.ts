@@ -1,6 +1,5 @@
 import { fetchWithTimeout } from "../../lib/http/fetch.ts";
-import { tryFetch } from "../../lib/provider/result-helpers.ts";
-import type { ProviderResult } from "../../lib/provider/result-helpers.ts";
+import { tryFetch, type ProviderResult } from "../../lib/core/provider-result.ts";
 import type { GoRateLimit, GoWindow } from "./go.types.ts";
 
 const GO_USAGE_URL = "https://opencode.ai/inference/go/v1/usage";

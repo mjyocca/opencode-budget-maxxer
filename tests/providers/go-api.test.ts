@@ -57,7 +57,7 @@ describe("OpenCode Go official usage API", () => {
       Authorization: "Bearer fixture-api-key",
       Accept: "application/json",
     });
-    expect(result.data?.weekly.limited).toBe(true);
+    expect(result.data?.weekly?.limited).toBe(true);
     expect(result.error).toBeNull();
   });
 

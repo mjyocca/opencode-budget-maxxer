@@ -1,6 +1,4 @@
-/**
- * Standard provider fetch result. Pure shared shape: no V1 host types.
- */
+/** Result shape shared by provider fetchers and the V2 quota service. */
 export interface ProviderResult<T = unknown> {
   attempted: boolean;
   data: T | null;
@@ -13,35 +11,27 @@ export interface ProviderRequestOptions {
   signal?: AbortSignal;
 }
 
-/**
- * Provider had no credentials or config - skip silently.
- * Use when isAvailable() would return false.
- */
+/** Provider had no credentials or config, so skip silently. */
 export function notAttempted<T = unknown>(): ProviderResult<T> {
   return { attempted: false, data: null, error: null };
 }
 
-/**
- * Provider fetch succeeded.
- */
+/** Provider fetch succeeded. */
 export function succeeded<T>(data: T): ProviderResult<T> {
   return { attempted: true, data, error: null };
 }
 
-/**
- * Provider was attempted but failed.
- */
+/** Provider was attempted but failed. */
 export function failed<T = unknown>(error: string): ProviderResult<T> {
   return { attempted: true, data: null, error };
 }
 
 /**
- * Wrap a nullable fetch in the standard result shape.
- * Eliminates the try/catch + null-check boilerplate in every provider.
+ * Wrap a nullable fetch in the shared result shape.
  *
- * - fn returns null -> notAttempted (no credentials found)
- * - fn throws       -> failed(errorLabel + message)
- * - fn returns data -> succeeded(data)
+ * - null return -> notAttempted (no credentials found)
+ * - throw       -> failed(errorLabel + message)
+ * - data return -> succeeded(data)
  */
 export async function tryFetch<T>(
   fn: () => Promise<T | null>,
@@ -52,7 +42,7 @@ export async function tryFetch<T>(
     if (data === null) return notAttempted();
     return succeeded(data);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return failed(`${errorLabel}: ${msg}`);
+    const message = err instanceof Error ? err.message : String(err);
+    return failed(`${errorLabel}: ${message}`);
   }
 }

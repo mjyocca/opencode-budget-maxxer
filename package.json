@@ -46,11 +46,9 @@
     "src/tui/zen-budget-lifecycle.ts",
     "src/tui/renderers.tsx",
     "src/tui/zen-budget-loader.ts",
-    "src/tui/index.tsx",
     "src/lib/core/constants.ts",
     "src/lib/core/providers.ts",
-    "src/lib/provider/result-helpers.ts",
-    "src/lib/provider/types.ts",
+    "src/lib/core/provider-result.ts",
     "src/lib/http/fetch.ts",
     "src/lib/http/errors.ts",
     "src/lib/core/runtime-paths.ts",
@@ -94,8 +92,6 @@
     "solid-js": ">=1.9.0"
   },
   "devDependencies": {
-    "@opencode-ai/plugin": "1.17.8",
-    "@opencode-ai/sdk": "1.17.8",
     "@opencode/theme": "2.4.4",
     "@opentui/core": "0.9.12",
     "@opentui/solid": "0.9.12",

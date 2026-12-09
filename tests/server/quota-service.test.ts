@@ -3,7 +3,7 @@ import {
   createQuotaService,
   OverridePersistenceError,
 } from "../../src/server/quota-service.ts";
-import { succeeded, failed } from "../../src/lib/provider/result-helpers.ts";
+import { succeeded, failed } from "../../src/lib/core/provider-result.ts";
 import type { GoRateLimit } from "../../src/providers/opencode-go/go.types.ts";
 
 const goUsage: GoRateLimit = {

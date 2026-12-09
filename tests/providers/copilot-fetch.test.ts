@@ -1,34 +1,20 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { queryCopilotUsage } from "@/providers/copilot/copilot.api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchCopilotUsage } from "../../src/providers/copilot/copilot.fetch.ts";
 
-describe("queryCopilotUsage", () => {
-  let originalEnv: Record<string, string | undefined>;
-
-  beforeEach(() => {
-    originalEnv = { ...process.env };
-    delete process.env["GITHUB_TOKEN"];
-    delete process.env["COPILOT_TOKEN"];
-    vi.resetModules();
-  });
-
+describe("fetchCopilotUsage", () => {
   afterEach(() => {
-    for (const key of Object.keys(process.env)) {
-      delete process.env[key];
-    }
-    Object.assign(process.env, originalEnv);
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it("returns notAttempted when no token", async () => {
-    const result = await queryCopilotUsage();
+  it("returns notAttempted when called without a token", async () => {
+    const result = await fetchCopilotUsage("");
     expect(result.attempted).toBe(false);
     expect(result.data).toBeNull();
     expect(result.error).toBeNull();
   });
 
   it("returns failed on 401", async () => {
-    process.env["GITHUB_TOKEN"] = "invalid-token";
-
     const mockFetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 401,
@@ -37,14 +23,12 @@ describe("queryCopilotUsage", () => {
 
     vi.stubGlobal("fetch", mockFetch);
 
-    const result = await queryCopilotUsage();
+    const result = await fetchCopilotUsage("invalid-token");
     expect(result.attempted).toBe(true);
     expect(result.error).not.toBeNull();
   });
 
   it("respects timeoutMs option", async () => {
-    process.env["GITHUB_TOKEN"] = "test-token";
-
     const mockFetch = vi.fn().mockImplementation(() => {
       return new Promise<Response>((resolve) => {
         setTimeout(() => {
@@ -55,14 +39,12 @@ describe("queryCopilotUsage", () => {
 
     vi.stubGlobal("fetch", mockFetch);
 
-    const result = await queryCopilotUsage({ timeoutMs: 50 });
+    const result = await fetchCopilotUsage("test-token", { timeoutMs: 50 });
     expect(result.attempted).toBe(true);
     expect(result.error).toContain("timed out");
   });
 
   it("parses quota_snapshots from successful response", async () => {
-    process.env["GITHUB_TOKEN"] = "test-token";
-
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -91,7 +73,7 @@ describe("queryCopilotUsage", () => {
 
     vi.stubGlobal("fetch", mockFetch);
 
-    const result = await queryCopilotUsage();
+    const result = await fetchCopilotUsage("test-token");
     expect(result.attempted).toBe(true);
     expect(result.data).not.toBeNull();
     expect(result.data!.plan).toBe("business");

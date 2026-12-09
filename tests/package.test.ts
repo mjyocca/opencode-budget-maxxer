@@ -66,6 +66,8 @@ describe("published V2 source package", () => {
   it("pins the V2 SDK and keeps host UI runtimes as peers", () => {
     expect(manifest.dependencies).toEqual({ "@opencode/plugin": "2.4.4" });
     expect(manifest.peerDependencies).not.toHaveProperty("@opencode-ai/plugin");
+    expect(manifest.devDependencies).not.toHaveProperty("@opencode-ai/plugin");
+    expect(manifest.devDependencies).not.toHaveProperty("@opencode-ai/sdk");
     for (const name of ["@opentui/core", "@opentui/solid", "solid-js"]) {
       expect(manifest.peerDependencies).toHaveProperty(name);
       expect(manifest.devDependencies).toHaveProperty(name);

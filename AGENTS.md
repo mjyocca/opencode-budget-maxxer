@@ -9,7 +9,8 @@ Public entrypoints target OpenCode 2.4.4 and include the server quota service,
 typed RPC, reactive sidebar, and `/budget:show`. Go uses the documented usage API;
 Zen/Console budgets use the TUI usage-limits API. The packed package is headlessly
 tested, but interactive host behavior and Zen budget contents still need live
-validation. Legacy V1 helpers remain outside the published graph.
+validation. V1 provider classes and helper modules have been retired; the
+read-only legacy override importer remains for existing user cache data.
 Read the relevant source before changing it, and distinguish implemented,
 source-reviewed, and host-validated behavior.
 
@@ -50,10 +51,10 @@ of documentation, testing, or implementation work.
 - The package exports the V2 service, providers, presentation, and shared contract.
   Expand `package.json`'s files allowlist and graph tests when adding reachable
   modules.
-  V1 type packages remain development-only until legacy helpers are retired;
-  do not import them into the published entrypoint graph.
-- The existing `src/cache.ts` file bridge is legacy. Its in-memory mutex does not
-  coordinate separate server and TUI processes.
+- Provider quota fetchers/types are shared V2 modules; do not restore the retired
+  V1 provider-class, hook-composition, or cache-transport layers.
+- `src/server/legacy-import.ts` reads old override data once through the V2
+  service; it never writes, deletes, or treats cached quota as fresh.
 - V2 target: server-owned polling and credentials, a validated shared RPC contract,
   and a TUI that reads snapshots/events rather than server files.
 - Keep shared metadata/contracts free of server initialization and credentials.

@@ -1,7 +1,3 @@
-export interface GoCredentials {
-  apiKey: string;
-}
-
 export interface GoWindow {
   usagePercent: number;
   resetInSec: number;

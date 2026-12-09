@@ -1,8 +1,8 @@
 # OpenCode SDK Reference
 
 Use this page to choose the right V2 API, not as a copied endpoint catalog.
-Budget Maxxer's public source entrypoints use `@opencode/plugin@2.4.4`.
-V1 development types remain only for unported helpers outside the published graph.
+Budget Maxxer's public source entrypoints use `@opencode/plugin@2.4.4`. The V2
+source and development type-check no longer depend on V1 plugin/SDK packages.
 The server/RPC/TUI source is type-checked and the packed TUI is headlessly rendered;
 live provider data and interactive host behavior are not yet validated in OpenCode.
 
