@@ -7,6 +7,7 @@ import {
   type ProviderID,
   type ServerProviderID,
 } from "../lib/core/providers.ts";
+import type { ProviderFetchOptions } from "../lib/core/provider-adapter.ts";
 import type {
   BudgetSnapshot,
   OverrideResult,
@@ -15,11 +16,9 @@ import type {
   ServerProviderQuotaData,
   ServerProviderState,
 } from "../rpc.ts";
-import type { ProviderResult } from "../lib/core/provider-result.ts";
-import { queryGoRateLimit } from "../providers/opencode-go/go.api.ts";
-import { fetchCopilotUsage } from "../providers/copilot/copilot.fetch.ts";
 import type { CredentialReader } from "./credentials.ts";
 import { readLegacyOverrides, type LegacyOverrides } from "./legacy-import.ts";
+import type { ServerProviderAdapterMap } from "./provider-adapters.ts";
 
 export interface ServiceLogger {
   debug(message: string): void;
@@ -31,22 +30,10 @@ const consoleLogger: ServiceLogger = {
   warn: message => console.warn(`[budget-maxxer] ${message}`),
 };
 
-interface FetchOptions {
-  timeoutMs: number;
-  signal: AbortSignal;
-}
-
-export type QuotaFetchers = {
-  [ID in ServerProviderID]: (
-    credential: string,
-    opts: FetchOptions,
-  ) => Promise<ProviderResult<ServerProviderQuotaData<ID>>>;
-};
-
 export interface QuotaServiceOptions {
   storage: Plugin.Context["storage"];
   credentials: CredentialReader;
-  fetchers?: Partial<QuotaFetchers>;
+  adapters: ServerProviderAdapterMap;
   logger?: ServiceLogger;
   now?: () => number;
   pollIntervalMs?: number;
@@ -114,18 +101,13 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
   const {
     storage,
     credentials,
+    adapters,
     logger = consoleLogger,
     now = Date.now,
     pollIntervalMs = DEFAULT_POLL_MS,
     fetchTimeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
     legacyImport = readLegacyOverrides,
   } = options;
-
-  const fetchers: QuotaFetchers = {
-    "opencode-go": (apiKey, opts) => queryGoRateLimit(apiKey, opts),
-    copilot: (token, opts) => fetchCopilotUsage(token, opts),
-    ...options.fetchers,
-  };
 
   const states = Object.fromEntries(
     SERVER_PROVIDER_IDS.map(id => [id, {
@@ -147,6 +129,13 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
   let startPromise: Promise<void> | null = null;
   let writeQueue: Promise<void> = Promise.resolve();
   const listeners = new Set<(revision: number) => void>();
+
+  function adapterFor<ID extends ServerProviderID>(
+    id: ID,
+  ): ServerProviderAdapterMap[ID] {
+    // Keep the dynamic registry lookup typed to the requested provider.
+    return adapters[id] as ServerProviderAdapterMap[ID];
+  }
 
   function stateFor<ID extends ServerProviderID>(id: ID): ProviderRuntime<ID> {
     return states[id] as ProviderRuntime<ID>;
@@ -180,17 +169,6 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     return result;
   }
 
-  async function resolveCredentialValue(id: ServerProviderID): Promise<string | null> {
-    switch (id) {
-      case "opencode-go":
-        return credentials.goApiKey();
-      case "copilot":
-        return credentials.copilot();
-      default:
-        return assertNever(id);
-    }
-  }
-
   function schedule<ID extends ServerProviderID>(id: ID) {
     const state = stateFor(id);
     if (disposed) return;
@@ -207,7 +185,8 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     if (state.inflight) return state.inflight;
     const run = (async () => {
       try {
-        const credential = await resolveCredentialValue(id);
+        const adapter = adapterFor(id);
+        const credential = await adapter.resolveCredential(credentials);
         if (disposed) return;
         const nextFingerprint = credential ? fingerprint(credential) : null;
         if (nextFingerprint !== state.fingerprint) {
@@ -230,8 +209,11 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
         }
         const controller = new AbortController();
         state.controller = controller;
-        const opts: FetchOptions = { timeoutMs: fetchTimeoutMs, signal: controller.signal };
-        const result = await fetchers[id](credential, opts);
+        const opts: ProviderFetchOptions = {
+          timeoutMs: fetchTimeoutMs,
+          signal: controller.signal,
+        };
+        const result = await adapter.fetch(credential, opts);
         state.controller = null;
         if (disposed) return;
         const before = visibleState(state);
@@ -267,21 +249,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     return run;
   }
 
-  function providerState(id: ServerProviderID): ServerProviderState {
-    switch (id) {
-      case "opencode-go":
-        return stateSnapshot(id, stateFor(id));
-      case "copilot":
-        return stateSnapshot(id, stateFor(id));
-      default:
-        return assertNever(id);
-    }
-  }
-
-  function stateSnapshot<ID extends ServerProviderID>(
-    id: ID,
-    state: ProviderRuntime<ID>,
-  ) {
+  function stateSnapshot<ID extends ServerProviderID>(id: ID, state: ProviderRuntime<ID>) {
     const ageStale = state.updatedAt !== null && now() - state.updatedAt > pollIntervalMs * 2;
     return {
       providerID: id,
@@ -291,6 +259,17 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
       error: state.error,
       data: state.data,
     };
+  }
+
+  function providerState(id: ServerProviderID): ServerProviderState {
+    switch (id) {
+      case "opencode-go":
+        return stateSnapshot(id, stateFor(id));
+      case "copilot":
+        return stateSnapshot(id, stateFor(id));
+      default:
+        return assertNever(id);
+    }
   }
 
   function assertNever(value: never): never {

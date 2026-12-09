@@ -3,8 +3,12 @@ import {
   createQuotaService,
   OverridePersistenceError,
 } from "../../src/server/quota-service.ts";
-import { succeeded, failed } from "../../src/lib/core/provider-result.ts";
+import type { ProviderFetchOptions } from "../../src/lib/core/provider-adapter.ts";
+import { failed, notAttempted, succeeded } from "../../src/lib/core/provider-result.ts";
+import type { ProviderResult } from "../../src/lib/core/provider-result.ts";
+import type { CopilotUsage } from "../../src/providers/copilot/copilot.types.ts";
 import type { GoRateLimit } from "../../src/providers/opencode-go/go.types.ts";
+import type { ServerProviderAdapterMap } from "../../src/server/provider-adapters.ts";
 
 const goUsage: GoRateLimit = {
   rolling5h: { usagePercent: 10, resetInSec: 3600, limited: false },
@@ -13,7 +17,10 @@ const goUsage: GoRateLimit = {
 };
 
 function serviceWith(
-  fetch: () => Promise<ReturnType<typeof succeeded<GoRateLimit>> | ReturnType<typeof failed>>,
+  fetch: (
+    credential: string,
+    options: ProviderFetchOptions,
+  ) => Promise<ProviderResult<GoRateLimit>>,
   storage = {
     get: vi.fn().mockResolvedValue(null),
     set: vi.fn().mockResolvedValue(undefined),
@@ -24,20 +31,28 @@ function serviceWith(
   } | null = () => null,
 ) {
   const fetcher = vi.fn(fetch);
+  const credentials = {
+    goApiKey: vi.fn().mockResolvedValue("go-key"),
+    copilot: vi.fn().mockResolvedValue(null),
+  };
+  const adapters = {
+    "opencode-go": {
+      resolveCredential: reader => reader.goApiKey(),
+      fetch: fetcher,
+    },
+    copilot: {
+      resolveCredential: reader => reader.copilot(),
+      fetch: vi.fn(async () => notAttempted<CopilotUsage>()),
+    },
+  } satisfies ServerProviderAdapterMap;
   const service = createQuotaService({
     storage: storage as never,
-    credentials: {
-      goApiKey: vi.fn().mockResolvedValue("go-key"),
-      copilot: vi.fn().mockResolvedValue(null),
-    },
-    fetchers: {
-      "opencode-go": fetcher as never,
-      copilot: vi.fn().mockResolvedValue({ attempted: false, data: null, error: null }),
-    },
+    credentials,
+    adapters,
     legacyImport,
     pollIntervalMs: 60_000,
   });
-  return { service, fetcher, storage };
+  return { service, fetcher, storage, credentials };
 }
 
 async function waitForFetch(fetcher: ReturnType<typeof vi.fn>, count: number) {
@@ -59,6 +74,21 @@ async function waitForStartup(service: ReturnType<typeof createQuotaService>) {
 }
 
 describe("quota service change notifications", () => {
+  it("uses injected provider adapters and their credential resolvers", async () => {
+    const { service, fetcher, credentials } = serviceWith(async () => succeeded(goUsage));
+    try {
+      await service.start();
+      await waitForFetch(fetcher, 1);
+      await waitForStartup(service);
+
+      expect(credentials.goApiKey).toHaveBeenCalledOnce();
+      expect(credentials.copilot).toHaveBeenCalledOnce();
+      expect(fetcher).toHaveBeenCalledOnce();
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("does not emit for identical poll data, but emits when provider data changes", async () => {
     let next = goUsage;
     const { service, fetcher } = serviceWith(async () => succeeded(next));
@@ -84,7 +114,7 @@ describe("quota service change notifications", () => {
   });
 
   it("emits only once for repeated identical fetch errors", async () => {
-    const { service, fetcher } = serviceWith(async () => failed("upstream unavailable"));
+    const { service, fetcher } = serviceWith(async () => failed<GoRateLimit>("upstream unavailable"));
     const listener = vi.fn();
     service.subscribe(listener);
     try {

@@ -7,6 +7,7 @@ import {
   createQuotaService,
   OverridePersistenceError,
 } from "./server/quota-service.ts";
+import { SERVER_PROVIDER_ADAPTERS } from "./server/provider-adapters.ts";
 
 type SessionLocationIssue = "unavailable" | "mismatch" | null;
 
@@ -16,6 +17,7 @@ export default Plugin.define({
     const service = createQuotaService({
       storage: ctx.storage,
       credentials: createCredentialReader(ctx, ctx.options),
+      adapters: SERVER_PROVIDER_ADAPTERS,
     });
     let registration:
       | Awaited<ReturnType<typeof ctx.rpc.register<typeof BudgetRpc>>>
