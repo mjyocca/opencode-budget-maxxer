@@ -1,9 +1,9 @@
 import type { Plugin as Tui } from "@opencode/plugin/tui";
 import { createRenderEffect, createSignal, onCleanup } from "solid-js";
-import type { ZenBudgetSummary } from "../providers/opencode-zen/budgets.ts";
-import { subscribeZenBudgetEvents } from "./event-subscriptions.ts";
-import { createZenBudgetLifecycle } from "./zen-budget-lifecycle.ts";
-import { fetchZenLimitsWithNullRetry } from "./zen-budget-loader.ts";
+import type { ZenBudgetSummary } from "../../providers/opencode-zen/budgets.ts";
+import { subscribeZenBudgetEvents } from "../event-subscriptions.ts";
+import { createZenBudgetLifecycle } from "./budget-lifecycle.ts";
+import { fetchZenUsageLimits } from "./usage-limits.ts";
 
 const ZEN_BUDGET_REFRESH_INTERVAL_MS = 60_000;
 
@@ -36,13 +36,7 @@ export function useZenBudgetData(context: Tui.Context) {
     connectionTick();
     refreshTick();
     const lifecycle = createZenBudgetLifecycle({
-      fetchLimits: signal => fetchZenLimitsWithNullRetry(
-        requestSignal => context.client.experimental.usage.limits(
-          { location },
-          { signal: requestSignal },
-        ),
-        signal,
-      ),
+      fetchLimits: signal => fetchZenUsageLimits(context, signal),
       refreshIntervalMs: ZEN_BUDGET_REFRESH_INTERVAL_MS,
       onData: (available, next, changed) => {
         setAccountAvailable(available);

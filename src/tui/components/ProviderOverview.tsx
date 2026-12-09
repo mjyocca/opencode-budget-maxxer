@@ -10,7 +10,7 @@ import {
 } from "../../lib/core/providers.ts";
 import type { BudgetSnapshot } from "../../lib/core/budget-contract.ts";
 import { summarizeProvider, getVisibleProviderIDs } from "../provider-summary.ts";
-import { useZenBudgetData } from "../zen-budget-data.ts";
+import { useZenBudgetData } from "../opencode-zen/budget-data.ts";
 
 export function ProviderOverview(props: {
   snapshot: Accessor<BudgetSnapshot | null>;

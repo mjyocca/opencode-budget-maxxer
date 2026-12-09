@@ -3,7 +3,7 @@
 import { usePlugin } from "@opencode/plugin/tui";
 import { Show, type Accessor } from "solid-js";
 import { ZenBudgets } from "./ZenBudgets.tsx";
-import { useZenBudgetData } from "../zen-budget-data.ts";
+import { useZenBudgetData } from "../opencode-zen/budget-data.ts";
 
 /** Reads OpenCode's official workspace budget API while this view is mounted. */
 export function ZenBudgetView() {

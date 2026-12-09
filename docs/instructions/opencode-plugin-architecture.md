@@ -135,6 +135,12 @@ host-rendered components. Keep model, props, and semantic theme reads reactive.
 Resolve command session context from the current route even when the sidebar is
 hidden.
 
+Keep JSX presentation in `src/tui/components/`. Provider-specific TUI data
+adapters and lifecycle helpers belong under `src/tui/<provider>/`; for example,
+`src/tui/opencode-zen/usage-limits.ts` owns the host API call and retry
+composition, while the Zen polling lifecycle receives its fetch function as a
+dependency.
+
 Use Solid cleanup for component resources and returned setup cleanup for plugin
 resources. Do not wrap or inspect internal host prompt/renderable structures.
 See [the official TUI API](https://opencode.ai/docs/build/plugins/cli).

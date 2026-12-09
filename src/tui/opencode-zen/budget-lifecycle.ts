@@ -2,7 +2,7 @@ import {
   normalizeZenBudgets,
   type ZenBudgetSummary,
   type ZenUsageLimits,
-} from "../providers/opencode-zen/budgets.ts";
+} from "../../providers/opencode-zen/budgets.ts";
 
 export interface ZenBudgetLifecycleOptions {
   fetchLimits: (signal: AbortSignal) => Promise<ZenUsageLimits | null>;

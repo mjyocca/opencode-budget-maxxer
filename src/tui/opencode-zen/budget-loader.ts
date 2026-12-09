@@ -24,10 +24,7 @@ function abortableWait(milliseconds: number, signal: AbortSignal): Promise<void>
   });
 }
 
-/**
- * Retry a few times when the usage-limits endpoint temporarily returns null
- * while the selected provider/account context is settling.
- */
+/** Retries transient null usage-limit responses with bounded, abortable waits. */
 export async function fetchZenLimitsWithNullRetry<T>(
   fetchLimits: (signal: AbortSignal) => Promise<{ data: T | null }>,
   signal: AbortSignal,

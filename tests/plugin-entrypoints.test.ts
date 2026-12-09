@@ -116,17 +116,18 @@ describe("V2 entrypoints", () => {
     });
     const select = vi.fn().mockResolvedValue("copilot");
     const alert = vi.fn().mockResolvedValue(undefined);
+    const usageLimits = vi.fn().mockResolvedValue({
+      data: {
+        workspace: { id: "workspace", usageURL: "https://example.test/usage" },
+        budgets: [],
+      },
+    });
     const context = {
       client: {
         rpc: () => ({ getSnapshot, setOverride }),
         experimental: {
           usage: {
-            limits: vi.fn().mockResolvedValue({
-              data: {
-                workspace: { id: "workspace", usageURL: "https://example.test/usage" },
-                budgets: [],
-              },
-            }),
+            limits: usageLimits,
           },
         },
       },
@@ -151,6 +152,10 @@ describe("V2 entrypoints", () => {
     expect(getSnapshot).toHaveBeenCalledWith(
       { sessionID: "session-1" },
       { location: { directory: "/test" } },
+    );
+    expect(usageLimits).toHaveBeenCalledWith(
+      { location: { directory: "/test" } },
+      { signal: expect.any(AbortSignal) },
     );
     expect(select).toHaveBeenCalledWith(expect.objectContaining({
       title: "Budget Maxxer · Provider setup",

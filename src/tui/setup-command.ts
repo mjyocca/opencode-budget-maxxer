@@ -7,7 +7,7 @@ import {
 } from "../lib/core/providers.ts";
 import type { BudgetSnapshot, ServerProviderState } from "../lib/core/budget-contract.ts";
 import { BudgetRpc } from "../rpc.ts";
-import { fetchZenLimitsWithNullRetry } from "./zen-budget-loader.ts";
+import { fetchZenUsageLimits } from "./opencode-zen/usage-limits.ts";
 
 /** Runs the interactive provider discovery and setup guidance flow. */
 export async function runBudgetSetup(context: Plugin.Context): Promise<void> {
@@ -19,11 +19,8 @@ export async function runBudgetSetup(context: Plugin.Context): Promise<void> {
       .then(value => value as BudgetSnapshot)
       .catch(() => null)
     : Promise.resolve(null);
-  const zenStatusPromise = fetchZenLimitsWithNullRetry(
-    signal => context.client.experimental.usage.limits(
-      { location },
-      { signal },
-    ),
+  const zenStatusPromise = fetchZenUsageLimits(
+    context,
     new AbortController().signal,
   ).then(info => {
     if (info === null) return "Account unavailable";

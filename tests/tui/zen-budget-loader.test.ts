@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchZenLimitsWithNullRetry } from "../../src/tui/zen-budget-loader.ts";
+import { fetchZenLimitsWithNullRetry } from "../../src/tui/opencode-zen/budget-loader.ts";
 
 describe("Zen budget loading", () => {
   it("retries a transient null response and returns the later budget data", async () => {

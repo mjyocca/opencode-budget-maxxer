@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ZenBudgetSummary } from "../../src/providers/opencode-zen/budgets.ts";
-import { createZenBudgetLifecycle } from "../../src/tui/zen-budget-lifecycle.ts";
+import { createZenBudgetLifecycle } from "../../src/tui/opencode-zen/budget-lifecycle.ts";
 
 const budget: ZenBudgetSummary = {
   id: "workspace",
