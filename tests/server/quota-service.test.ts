@@ -38,28 +38,28 @@ function serviceWith(
   } | null = () => null,
 ) {
   const fetcher = vi.fn(fetch);
-  const credentials = {
-    goApiKey: vi.fn().mockResolvedValue("go-key"),
+  const credentialResolvers = {
+    "opencode-go": vi.fn().mockResolvedValue("go-key"),
     copilot: vi.fn().mockResolvedValue(null),
   };
   const adapters = {
     "opencode-go": {
-      resolveCredential: reader => reader.goApiKey(),
+      resolveCredential: resolvers => resolvers["opencode-go"](),
       fetch: fetcher,
     },
     copilot: {
-      resolveCredential: reader => reader.copilot(),
+      resolveCredential: resolvers => resolvers.copilot(),
       fetch: vi.fn(async () => notAttempted<CopilotUsage>()),
     },
   } satisfies ServerProviderAdapterMap;
   const service = createQuotaService({
     storage,
-    credentials,
+    credentialResolvers,
     adapters,
     legacyImport,
     pollIntervalMs: 60_000,
   });
-  return { service, fetcher, storage, credentials };
+  return { service, fetcher, storage, credentialResolvers };
 }
 
 async function waitForFetch(fetcher: ReturnType<typeof vi.fn>, count: number) {
@@ -82,14 +82,14 @@ async function waitForStartup(service: ReturnType<typeof createQuotaService>) {
 
 describe("quota service change notifications", () => {
   it("uses injected provider adapters and their credential resolvers", async () => {
-    const { service, fetcher, credentials } = serviceWith(async () => succeeded(goUsage));
+    const { service, fetcher, credentialResolvers } = serviceWith(async () => succeeded(goUsage));
     try {
       await service.start();
       await waitForFetch(fetcher, 1);
       await waitForStartup(service);
 
-      expect(credentials.goApiKey).toHaveBeenCalledOnce();
-      expect(credentials.copilot).toHaveBeenCalledOnce();
+      expect(credentialResolvers["opencode-go"]).toHaveBeenCalledOnce();
+      expect(credentialResolvers.copilot).toHaveBeenCalledOnce();
       expect(fetcher).toHaveBeenCalledOnce();
     } finally {
       await service.dispose();

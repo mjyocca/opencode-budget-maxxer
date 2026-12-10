@@ -1,5 +1,5 @@
 import type { Plugin } from "@opencode/plugin";
-import { createCredentialReader } from "./credentials.ts";
+import { createCredentialResolvers } from "./credentials.ts";
 import { SERVER_PROVIDER_ADAPTERS } from "./provider-adapters.ts";
 import { registerBudgetRpc } from "./rpc-handlers.ts";
 import { createQuotaService } from "./quota-service.ts";
@@ -7,7 +7,7 @@ import { createQuotaService } from "./quota-service.ts";
 export async function setupBudgetServer(ctx: Plugin.Context) {
   const service = createQuotaService({
     storage: ctx.storage,
-    credentials: createCredentialReader(ctx, ctx.options),
+    credentialResolvers: createCredentialResolvers(ctx, ctx.options),
     adapters: SERVER_PROVIDER_ADAPTERS,
   });
   let registration:

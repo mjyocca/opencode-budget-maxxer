@@ -2,7 +2,7 @@ import type { ServerProviderID } from "../lib/core/providers.ts";
 import type { ProviderAdapterMap } from "../lib/core/provider-adapter.ts";
 import { fetchCopilotUsage } from "../providers/copilot/copilot.fetch.ts";
 import { queryGoRateLimit } from "../providers/opencode-go/go.api.ts";
-import type { CredentialReader } from "./credentials.ts";
+import type { CredentialResolverMap } from "./credentials.ts";
 import type { ServerProviderQuotaData } from "../lib/core/budget-contract.ts";
 
 type ServerProviderDataByID = {
@@ -12,7 +12,7 @@ type ServerProviderDataByID = {
 /** Server specialization of the reusable provider-adapter port. */
 export type ServerProviderAdapterMap = ProviderAdapterMap<
   ServerProviderID,
-  CredentialReader,
+  CredentialResolverMap,
   ServerProviderDataByID
 >;
 
@@ -22,7 +22,7 @@ export type ServerProviderAdapterMap = ProviderAdapterMap<
  */
 export const SERVER_PROVIDER_ADAPTERS = {
   "opencode-go": {
-    resolveCredential: credentials => credentials.goApiKey(),
+    resolveCredential: credentials => credentials["opencode-go"](),
     fetch: (credential, options) => queryGoRateLimit(credential, options),
   },
   copilot: {

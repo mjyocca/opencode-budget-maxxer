@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createCredentialReader } from "../../src/server/credentials.ts";
+import { createCredentialResolvers } from "../../src/server/credentials.ts";
 
-describe("server credential reader", () => {
+describe("server credential resolvers", () => {
   const envNames = [
     "OPENCODE_API_KEY",
     "GITHUB_TOKEN",
@@ -31,22 +31,24 @@ describe("server credential reader", () => {
       refresh: "refresh-token",
       expires: Date.now() + 60_000,
     });
-    const reader = createCredentialReader({
+    const active = vi.fn().mockResolvedValue({ id: "connection" });
+    const resolvers = createCredentialResolvers({
       integration: {
         connection: {
-          active: vi.fn().mockResolvedValue({ id: "connection" }),
+          active,
           resolve,
         },
       },
     } as never);
 
-    await expect(reader.goApiKey()).resolves.toBe("oauth-access-token");
+    await expect(resolvers["opencode-go"]()).resolves.toBe("oauth-access-token");
+    expect(active).toHaveBeenCalledWith("opencode");
     expect(resolve).toHaveBeenCalledOnce();
   });
 
   it("falls back to OPENCODE_API_KEY when the OpenCode connection is unavailable", async () => {
     process.env.OPENCODE_API_KEY = "explicit-key";
-    const reader = createCredentialReader({
+    const resolvers = createCredentialResolvers({
       integration: {
         connection: {
           active: vi.fn().mockResolvedValue(undefined),
@@ -55,12 +57,12 @@ describe("server credential reader", () => {
       },
     } as never);
 
-    await expect(reader.goApiKey()).resolves.toBe("explicit-key");
+    await expect(resolvers["opencode-go"]()).resolves.toBe("explicit-key");
   });
 
   it("ignores expired OAuth credentials and falls back to the environment", async () => {
     process.env.OPENCODE_API_KEY = "fallback-key";
-    const reader = createCredentialReader({
+    const resolvers = createCredentialResolvers({
       integration: {
         connection: {
           active: vi.fn().mockResolvedValue({ id: "connection" }),
@@ -72,14 +74,15 @@ describe("server credential reader", () => {
       },
     } as never);
 
-    await expect(reader.goApiKey()).resolves.toBe("fallback-key");
+    await expect(resolvers["opencode-go"]()).resolves.toBe("fallback-key");
   });
 
   it("continues to use the verified GitHub integration before environment tokens", async () => {
-    const reader = createCredentialReader({
+    const active = vi.fn().mockResolvedValue({ id: "connection" });
+    const resolvers = createCredentialResolvers({
       integration: {
         connection: {
-          active: vi.fn().mockResolvedValue({ id: "connection" }),
+          active,
           resolve: vi.fn().mockResolvedValue({
             access: "github-access-token",
             expires: Date.now() + 60_000,
@@ -88,7 +91,8 @@ describe("server credential reader", () => {
       },
     } as never);
 
-    await expect(reader.copilot()).resolves.toBe("github-access-token");
+    await expect(resolvers.copilot()).resolves.toBe("github-access-token");
+    expect(active).toHaveBeenCalledWith("github-copilot");
   });
 
   it.each([
@@ -99,7 +103,7 @@ describe("server credential reader", () => {
     process.env.GITHUB_TOKEN = "generic-token";
     process.env.COPILOT_TOKEN = "selected-token";
     process.env.COPILOT_GITHUB_TOKEN = "legacy-token";
-    const reader = createCredentialReader({
+    const resolvers = createCredentialResolvers({
       integration: {
         connection: {
           active: vi.fn().mockResolvedValue(undefined),
@@ -108,14 +112,14 @@ describe("server credential reader", () => {
       },
     } as never, { copilotTokenEnv: envName });
 
-    await expect(reader.copilot()).resolves.toBe(expected);
+    await expect(resolvers.copilot()).resolves.toBe(expected);
   });
 
   it("preserves the legacy environment fallback order when no option is set", async () => {
     process.env.GITHUB_TOKEN = "generic-token";
     process.env.COPILOT_TOKEN = "copilot-token";
     process.env.COPILOT_GITHUB_TOKEN = "legacy-token";
-    const reader = createCredentialReader({
+    const resolvers = createCredentialResolvers({
       integration: {
         connection: {
           active: vi.fn().mockResolvedValue(undefined),
@@ -124,12 +128,12 @@ describe("server credential reader", () => {
       },
     } as never);
 
-    await expect(reader.copilot()).resolves.toBe("generic-token");
+    await expect(resolvers.copilot()).resolves.toBe("generic-token");
   });
 
   it("ignores unsupported token environment names and keeps legacy fallbacks", async () => {
     process.env.GITHUB_TOKEN = "generic-token";
-    const reader = createCredentialReader({
+    const resolvers = createCredentialResolvers({
       integration: {
         connection: {
           active: vi.fn().mockResolvedValue(undefined),
@@ -138,12 +142,12 @@ describe("server credential reader", () => {
       },
     } as never, { copilotTokenEnv: "PATH" });
 
-    await expect(reader.copilot()).resolves.toBe("generic-token");
+    await expect(resolvers.copilot()).resolves.toBe("generic-token");
   });
 
   it("keeps the active native connection ahead of the configured PAT fallback", async () => {
     process.env.COPILOT_TOKEN = "pat-token";
-    const reader = createCredentialReader({
+    const resolvers = createCredentialResolvers({
       integration: {
         connection: {
           active: vi.fn().mockResolvedValue({ id: "connection" }),
@@ -155,6 +159,6 @@ describe("server credential reader", () => {
       },
     } as never, { copilotTokenEnv: "COPILOT_TOKEN" });
 
-    await expect(reader.copilot()).resolves.toBe("native-access-token");
+    await expect(resolvers.copilot()).resolves.toBe("native-access-token");
   });
 });

@@ -15,7 +15,7 @@ import type {
   ServerProviderQuotaData,
   ServerProviderState,
 } from "../lib/core/budget-contract.ts";
-import type { CredentialReader } from "./credentials.ts";
+import type { CredentialResolverMap } from "./credentials.ts";
 import { readLegacyOverrides, type LegacyOverrides } from "./legacy-import.ts";
 import type { ServerProviderAdapterMap } from "./provider-adapters.ts";
 
@@ -31,7 +31,7 @@ const consoleLogger: ServiceLogger = {
 
 export interface QuotaServiceOptions {
   storage: JsonKeyValueStorage;
-  credentials: CredentialReader;
+  credentialResolvers: CredentialResolverMap;
   adapters: ServerProviderAdapterMap;
   logger?: ServiceLogger;
   now?: () => number;
@@ -99,7 +99,7 @@ function fingerprint(value: string): string {
 export function createQuotaService(options: QuotaServiceOptions): QuotaService {
   const {
     storage,
-    credentials,
+    credentialResolvers,
     adapters,
     logger = consoleLogger,
     now = Date.now,
@@ -185,7 +185,7 @@ export function createQuotaService(options: QuotaServiceOptions): QuotaService {
     const run = (async () => {
       try {
         const adapter = adapterFor(id);
-        const credential = await adapter.resolveCredential(credentials);
+        const credential = await adapter.resolveCredential(credentialResolvers);
         if (disposed) return;
         const nextFingerprint = credential ? fingerprint(credential) : null;
         if (nextFingerprint !== state.fingerprint) {
