@@ -1,7 +1,7 @@
 import type { ServerProviderID } from "../lib/core/providers.ts";
 import type { ProviderAdapterMap } from "../lib/core/provider-adapter.ts";
-import { fetchCopilotUsage } from "../providers/copilot/copilot.fetch.ts";
-import { queryGoRateLimit } from "../providers/opencode-go/go.api.ts";
+import { serverAdapter as copilotServerAdapter } from "../providers/copilot/server-adapter.ts";
+import { serverAdapter as goServerAdapter } from "../providers/opencode-go/server-adapter.ts";
 import type { CredentialResolverMap } from "./credentials.ts";
 import type { ServerProviderQuotaData } from "../lib/core/budget-contract.ts";
 
@@ -21,12 +21,6 @@ export type ServerProviderAdapterMap = ProviderAdapterMap<
  * the shared catalog; the quota service owns common polling and state behavior.
  */
 export const SERVER_PROVIDER_ADAPTERS = {
-  "opencode-go": {
-    resolveCredential: credentials => credentials["opencode-go"](),
-    fetch: (credential, options) => queryGoRateLimit(credential, options),
-  },
-  copilot: {
-    resolveCredential: credentials => credentials.copilot(),
-    fetch: (credential, options) => fetchCopilotUsage(credential, options),
-  },
+  "opencode-go": goServerAdapter,
+  copilot: copilotServerAdapter,
 } satisfies ServerProviderAdapterMap;

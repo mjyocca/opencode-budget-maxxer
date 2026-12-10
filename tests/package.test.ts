@@ -63,6 +63,44 @@ describe("published V2 source package", () => {
     expect(visited.size).toBeGreaterThanOrEqual(4);
   });
 
+  it("keeps server-only provider modules out of the TUI import graph", () => {
+    const tuiEntry = (manifest.exports["./tui"] as { import: string }).import;
+    const queue = [tuiEntry.replace(/^\.\//, "")];
+    const visited = new Set<string>();
+
+    while (queue.length) {
+      const relative = queue.pop()!;
+      if (visited.has(relative)) continue;
+      visited.add(relative);
+
+      expect(relative).not.toMatch(/^src\/server\//);
+      expect(relative).not.toMatch(
+        /^src\/providers\/[^/]+\/(?:credentials|server-adapter)\.ts$/,
+      );
+
+      const filename = resolve(root, relative);
+      const source = ts.createSourceFile(
+        filename,
+        readFileSync(filename, "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      for (const statement of source.statements) {
+        if (
+          (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) ||
+          !statement.moduleSpecifier ||
+          !ts.isStringLiteral(statement.moduleSpecifier)
+        ) continue;
+
+        const specifier = statement.moduleSpecifier.text;
+        if (specifier.startsWith(".")) {
+          const dependency = resolve(dirname(filename), specifier);
+          queue.push(dependency.slice(root.length));
+        }
+      }
+    }
+  });
+
   it("pins the V2 SDK and keeps host UI runtimes as peers", () => {
     expect(manifest.dependencies).toEqual({ "@opencode/plugin": "2.4.4" });
     expect(manifest.peerDependencies).not.toHaveProperty("@opencode-ai/plugin");

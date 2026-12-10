@@ -82,12 +82,14 @@ return cleanup for those resources. Dispose partially initialized resources on
 failure, and allow all provider cleanup attempts even if one fails.
 
 `src/index.ts` is the server plugin definition; `src/server/setup.ts` composes
-the typed adapter registry, credential reader, quota service, and RPC handlers.
+the typed adapter registry, credential resolvers, quota service, and RPC handlers.
 `src/server/rpc-handlers.ts` owns the RPC boundary and session-location checks.
 `src/lib/core/provider-adapter.ts` owns the reusable server-provider port;
-`src/server/provider-adapters.ts` composes server-specific credentials and
-fetchers. The quota service owns shared polling, retries, state, and cleanup.
-Provider parsers remain independent of OpenCode initialization and fixture-testable.
+`src/server/provider-adapters.ts` composes the provider-owned server adapters.
+Keep each server-only credential policy in `src/providers/<provider>/credentials.ts`
+and its credential-to-fetch wiring in `src/providers/<provider>/server-adapter.ts`.
+The quota service owns shared polling, retries, state, and cleanup. Provider
+parsers remain independent of OpenCode initialization and fixture-testable.
 TUI-owned providers such as Zen do not implement this server adapter contract.
 
 Go uses the documented OpenCode usage endpoint with the native OpenCode

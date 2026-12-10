@@ -1,17 +1,17 @@
-import type { ServerProviderID } from "../lib/core/providers.ts";
+import {
+  SERVER_PROVIDER_IDS,
+  type ServerProviderID,
+} from "../lib/core/providers.ts";
 import { credentialProvider as copilotCredentialProvider } from "../providers/copilot/credentials.ts";
 import { credentialProvider as goCredentialProvider } from "../providers/opencode-go/credentials.ts";
 import {
   type CredentialContext,
   type CredentialOptions,
   type CredentialProvider,
-  type CredentialResolver,
+  type CredentialResolverMap,
 } from "./credentials/shared.ts";
 
-/** One server-side credential resolver for every provider polled by the service. */
-export type CredentialResolverMap = {
-  [ID in ServerProviderID]: CredentialResolver;
-};
+export type { CredentialResolverMap } from "./credentials/shared.ts";
 
 type CredentialProviderMap = {
   [ID in ServerProviderID]: CredentialProvider;
@@ -30,8 +30,12 @@ export function createCredentialResolvers(
   ctx: CredentialContext,
   options: CredentialOptions = {},
 ): CredentialResolverMap {
-  return {
-    "opencode-go": () => CREDENTIAL_PROVIDERS["opencode-go"].resolve(ctx, options),
-    copilot: () => CREDENTIAL_PROVIDERS.copilot.resolve(ctx, options),
-  } satisfies CredentialResolverMap;
+  const entries = SERVER_PROVIDER_IDS.map(id => [
+    id,
+    () => CREDENTIAL_PROVIDERS[id].resolve(ctx, options),
+  ] as const);
+
+  // The provider registry is complete by type; Object.fromEntries loses its
+  // mapped keys, but each server ID is retained as a bound resolver.
+  return Object.fromEntries(entries) as CredentialResolverMap;
 }

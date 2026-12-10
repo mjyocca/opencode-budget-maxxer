@@ -1,8 +1,12 @@
 import type { Plugin } from "@opencode/plugin";
+import type { ServerProviderID } from "../../lib/core/providers.ts";
 
 export type CredentialContext = Pick<Plugin.Context, "integration">;
 export type CredentialOptions = Readonly<Record<string, unknown>>;
 export type CredentialResolver = () => Promise<string | null>;
+export type CredentialResolverMap = {
+  [ID in ServerProviderID]: CredentialResolver;
+};
 
 /** Provider-owned credential policy, bound to the server context at composition. */
 export interface CredentialProvider {
