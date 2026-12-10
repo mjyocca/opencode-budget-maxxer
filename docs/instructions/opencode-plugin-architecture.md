@@ -84,7 +84,11 @@ failure, and allow all provider cleanup attempts even if one fails.
 `src/index.ts` is the server plugin definition; `src/server/setup.ts` composes
 the typed adapter registry, credential resolvers, quota service, and RPC handlers.
 `src/server/rpc-handlers.ts` owns the RPC boundary and session-location checks.
-`src/lib/core/provider-adapter.ts` owns the reusable server-provider port;
+`src/lib/core/provider-adapter.ts` owns a shared data-fetch result contract;
+server `ProviderAdapter` extends it with credential resolution, while
+`src/tui/opencode-zen/usage-limits.ts` implements it with an injected, typed
+OpenCode SDK usage client. Keep these ownership-specific dependencies at their
+composition boundaries.
 `src/server/provider-adapters.ts` composes the provider-owned server adapters.
 Keep each server-only credential policy in `src/providers/<provider>/credentials.ts`
 and its credential-to-fetch wiring in `src/providers/<provider>/server-adapter.ts`.

@@ -7,7 +7,7 @@ import {
 } from "../lib/core/providers.ts";
 import type { BudgetSnapshot, ServerProviderState } from "../lib/core/budget-contract.ts";
 import { BudgetRpc } from "../rpc.ts";
-import { fetchZenUsageLimits } from "./opencode-zen/usage-limits.ts";
+import { zenUsageLimitsAdapter } from "./opencode-zen/usage-limits.ts";
 
 /** Runs the interactive provider discovery and setup guidance flow. */
 export async function runBudgetSetup(context: Plugin.Context): Promise<void> {
@@ -19,12 +19,13 @@ export async function runBudgetSetup(context: Plugin.Context): Promise<void> {
       .then(value => value as BudgetSnapshot)
       .catch(() => null)
     : Promise.resolve(null);
-  const zenStatusPromise = fetchZenUsageLimits(
-    context,
-    new AbortController().signal,
-  ).then(info => {
-    if (info === null) return "Account unavailable";
-    const count = info.budgets?.length ?? 0;
+  const zenStatusPromise = zenUsageLimitsAdapter.fetch(
+    context.client.experimental.usage,
+    { location, signal: new AbortController().signal },
+  ).then(result => {
+    if (result.error) return "Could not check account";
+    if (!result.attempted || result.data === null) return "Account unavailable";
+    const count = result.data.budgets?.length ?? 0;
     return count === 0
       ? "Connected · no budgets configured"
       : `Connected · ${count} budget${count === 1 ? "" : "s"}`;

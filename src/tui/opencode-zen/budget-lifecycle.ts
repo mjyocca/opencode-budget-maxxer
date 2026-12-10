@@ -3,9 +3,10 @@ import {
   type ZenBudgetSummary,
   type ZenUsageLimits,
 } from "../../providers/opencode-zen/budgets.ts";
+import type { ProviderResult } from "../../lib/core/provider-result.ts";
 
 export interface ZenBudgetLifecycleOptions {
-  fetchLimits: (signal: AbortSignal) => Promise<ZenUsageLimits | null>;
+  fetchLimits: (signal: AbortSignal) => Promise<ProviderResult<ZenUsageLimits>>;
   onData: (accountAvailable: boolean, budgets: ZenBudgetSummary[], changed: boolean) => void;
   onError: (error: string) => void;
   refreshIntervalMs?: number;
@@ -34,13 +35,18 @@ export function createZenBudgetLifecycle(options: ZenBudgetLifecycleOptions) {
     const active = new AbortController();
     controller = active;
     void options.fetchLimits(active.signal)
-      .then(info => {
+      .then(result => {
         if (disposed || active.signal.aborted) return;
+        if (result.error) {
+          options.onError(result.error);
+          return;
+        }
+        const info = result.data;
         const budgets = normalizeZenBudgets(info);
         const budgetsJson = JSON.stringify(budgets);
         const changed = budgetsJson !== lastBudgetsJson;
         if (changed) lastBudgetsJson = budgetsJson;
-        options.onData(info !== null, budgets, changed);
+        options.onData(result.attempted && info !== null, budgets, changed);
       })
       .catch(reason => {
         if (!disposed && !active.signal.aborted) {

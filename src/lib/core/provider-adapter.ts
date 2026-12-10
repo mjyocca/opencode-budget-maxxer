@@ -6,16 +6,21 @@ export interface ProviderFetchOptions {
   signal: AbortSignal;
 }
 
+/** Common data-fetch contract for providers with different dependency sources. */
+export interface ProviderDataAdapter<Dependencies, Data, Options> {
+  fetch(
+    dependencies: Dependencies,
+    options: Options,
+  ): Promise<ProviderResult<Data>>;
+}
+
 /**
  * Provider port: dependencies are supplied by the owning composition root;
  * provider implementations never discover credentials or initialize a host.
  */
-export interface ProviderAdapter<Dependencies, Data> {
+export interface ProviderAdapter<Dependencies, Data>
+  extends ProviderDataAdapter<string, Data, ProviderFetchOptions> {
   resolveCredential(dependencies: Dependencies): Promise<string | null>;
-  fetch(
-    credential: string,
-    options: ProviderFetchOptions,
-  ): Promise<ProviderResult<Data>>;
 }
 
 /** Preserve each provider ID's distinct payload type in a composed registry. */

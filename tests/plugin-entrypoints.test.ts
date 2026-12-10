@@ -271,7 +271,14 @@ describe("V2 entrypoints", () => {
         location: { default: () => ({ directory: "/test" }) },
       },
       keymap: { layer: vi.fn() },
-      client: { rpc: () => mockRpc },
+      client: {
+        rpc: () => mockRpc,
+        experimental: {
+          usage: {
+            limits: vi.fn().mockResolvedValue({ data: null }),
+          },
+        },
+      },
     } as unknown as Tui.Context;
 
     tui.setup(context);

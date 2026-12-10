@@ -3,13 +3,14 @@ import { createRenderEffect, createSignal, onCleanup } from "solid-js";
 import type { ZenBudgetSummary } from "../../providers/opencode-zen/budgets.ts";
 import { subscribeZenBudgetEvents } from "../event-subscriptions.ts";
 import { createZenBudgetLifecycle } from "./budget-lifecycle.ts";
-import { fetchZenUsageLimits } from "./usage-limits.ts";
+import { zenUsageLimitsAdapter } from "./usage-limits.ts";
 
 const ZEN_BUDGET_REFRESH_INTERVAL_MS = 60_000;
 
 /** Owns the TUI usage-limits subscription and polling lifecycle. */
 export function useZenBudgetData(context: Tui.Context) {
   const location = context.location ?? context.data.location.default();
+  const usageClient = context.client.experimental.usage;
   const [budgets, setBudgets] = createSignal<ZenBudgetSummary[]>([]);
   const [loaded, setLoaded] = createSignal(false);
   const [accountAvailable, setAccountAvailable] = createSignal(false);
@@ -36,7 +37,10 @@ export function useZenBudgetData(context: Tui.Context) {
     connectionTick();
     refreshTick();
     const lifecycle = createZenBudgetLifecycle({
-      fetchLimits: signal => fetchZenUsageLimits(context, signal),
+      fetchLimits: signal => zenUsageLimitsAdapter.fetch(
+        usageClient,
+        { location, signal },
+      ),
       refreshIntervalMs: ZEN_BUDGET_REFRESH_INTERVAL_MS,
       onData: (available, next, changed) => {
         setAccountAvailable(available);
