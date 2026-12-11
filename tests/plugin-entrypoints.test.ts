@@ -315,7 +315,7 @@ describe("V2 entrypoints", () => {
     }
   });
 
-  it("toggles the provider overview with Ctrl+Alt+O", async () => {
+  it("toggles the provider overview with either shortcut", async () => {
     let claim: Parameters<Tui.Context["ui"]["slot"]>[0] | undefined;
     const layer = vi.fn();
     const zenLimits = vi.fn().mockResolvedValue({
@@ -419,8 +419,13 @@ describe("V2 entrypoints", () => {
     const toggle = layerConfig.commands.find((command: { id: string }) =>
       command.id === `${PLUGIN_ID}.toggle-overview`,
     );
+    const alternateToggle = layerConfig.commands.find((command: { id: string }) =>
+      command.id === `${PLUGIN_ID}.toggle-overview-alternate`,
+    );
     expect(toggle).toMatchObject({ bind: "ctrl+alt+o" });
-    toggle.run();
+    expect(alternateToggle).toMatchObject({ bind: "ctrl+shift+o" });
+    expect(alternateToggle?.run).toBe(toggle?.run);
+    alternateToggle?.run();
 
     if (!claim || claim.append !== "sidebar.content") {
       throw new Error("Sidebar contribution was not registered");

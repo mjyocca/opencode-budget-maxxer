@@ -108,6 +108,7 @@
     "dev:uninstall": "node scripts/plugin-config.mjs uninstall",
     "plugin:install": "node scripts/plugin-config.mjs install",
     "plugin:uninstall": "node scripts/plugin-config.mjs uninstall",
+    "screenshots:previews": "node scripts/capture-sidebar-previews.mjs",
     "debug": "./scripts/debug.sh",
     "debug:tail": "tail -f opencode-debug.log",
     "prepublishOnly": "pnpm run build:check && pnpm test",

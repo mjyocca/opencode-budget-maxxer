@@ -47,7 +47,9 @@ export function BudgetMeterView(props: {
         Budget Maxxer
       </text>
       <text attributes={TextAttributes.DIM} fg={context.theme.text.muted}>
-        {props.overviewMode?.() ? "Overview · Ctrl+Alt+O current" : "Current · Ctrl+Alt+O overview"}
+        {props.overviewMode?.()
+          ? "Overview · Ctrl+Alt+O / Ctrl+Shift+O current"
+          : "Current · Ctrl+Alt+O / Ctrl+Shift+O overview"}
       </text>
       <box flexDirection="column" marginTop={1}>
         <Show when={error() && !snapshot()} fallback={<box height={0}></box>}>

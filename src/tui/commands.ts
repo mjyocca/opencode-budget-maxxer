@@ -98,6 +98,14 @@ export function registerBudgetCommands(
         run: actions.toggleOverview,
       },
       {
+        id: `${PLUGIN_ID}.toggle-overview-alternate`,
+        title: "Toggle budget overview (alternate shortcut)",
+        description: "Switch between the current provider and all providers.",
+        group: "Budget Maxxer",
+        bind: "ctrl+shift+o",
+        run: actions.toggleOverview,
+      },
+      {
         id: `${PLUGIN_ID}.setup`,
         title: "Set up budget providers",
         description: "Discover supported budget providers and setup steps.",

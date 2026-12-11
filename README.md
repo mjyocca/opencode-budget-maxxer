@@ -16,7 +16,7 @@ The V2 implementation currently provides:
 - Provider-specific quota bars, usage, and reset information.
 - Per-session selection through `/budget:show`, including manual overrides.
 - Automatic following of the provider used by the session.
-- All-provider overview through `Ctrl+Alt+O` or “Toggle budget overview.”
+- All-provider overview through `Ctrl+Alt+O`, `Ctrl+Shift+O`, or “Toggle budget overview.”
 - Official Go usage meters, OpenCode workspace budgets, and Copilot quota data.
 
 The V2 implementation preserves provider quota displays and per-session selection
@@ -32,25 +32,20 @@ Copilot still depends on GitHub's internal quota endpoint, which may change.
 
 ## Demo
 
-These are screenshots of the legacy implementation, not evidence of live V2
-provider behavior. They will be replaced after host UI validation.
+These V2 component previews use fixed mock snapshots and the headless OpenTUI
+renderer. They are not live provider data or screenshots of the OpenCode host
+UI. Regenerate them with `pnpm screenshots:previews` (requires Bun and Docker):
 
 <p align="center">
-  <img src="docs/images/demo-opencode-go.png" alt="Legacy OpenCode Go sidebar showing rolling, weekly, and monthly usage" width="500" />
+  <img src="docs/images/v2-go-sidebar-preview.png" alt="Headless Budget Maxxer OpenCode Go sidebar preview with mock quota data" width="500" />
   <br />
-  <em>OpenCode Go</em>
+  <em>OpenCode Go — mock data</em>
 </p>
 
 <p align="center">
-  <img src="docs/images/demo-opencode-zen.png" alt="Legacy OpenCode Zen sidebar showing balance and monthly spending limit" width="500" />
+  <img src="docs/images/v2-copilot-sidebar-preview.png" alt="Headless Budget Maxxer GitHub Copilot sidebar preview with mock quota data" width="500" />
   <br />
-  <em>OpenCode Zen</em>
-</p>
-
-<p align="center">
-  <img src="docs/images/demo-copilot.png" alt="Legacy GitHub Copilot sidebar showing monthly quota usage" width="500" />
-  <br />
-  <em>GitHub Copilot</em>
+  <em>GitHub Copilot — mock data</em>
 </p>
 
 ## Installation
