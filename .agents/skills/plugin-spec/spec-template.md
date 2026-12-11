@@ -1,51 +1,56 @@
 # Spec: [Feature Name]
 
-**Status:** draft | approved | implemented | deprecated  
-**Created:** YYYY-MM-DD  
-**Author:** [Your Name]
+**Status:** draft
+**Created:** YYYY-MM-DD
+**Scope:** [Shared or explicitly local-only; target version if relevant]
 
----
+## Problem and Use Cases
 
-## Problem
+Who experiences the problem, what do they need, and what observable outcome matters?
 
-What problem does this feature solve? Who experiences this problem?
+## Baseline and Sources
 
-## Use Cases
-
-1. **As a [user type], I want to [action] so that [benefit]**
-2. ...
+What exists now? Which official/versioned references support the target behavior?
+Separate observed results from assumptions and unverified examples.
 
 ## Proposed Solution
 
-How does this feature solve the problem? What's the approach?
+Describe the chosen behavior and supplied decisions without presenting them as shipped.
 
 ## Design
 
-### Architecture
+### Ownership and Interfaces
 
-How does this fit into the plugin? What hooks, tools, or slots are involved?
+Identify server/TUI/RPC boundaries, inputs/outputs, state scope, and credential
+boundaries where relevant.
 
-### API/Interface
+### Lifecycle and Failure Behavior
 
-What does the user see? (tool names, TUI components, config options)
+Cover cleanup, cancellation, stale data, recovery, and invalid input as applicable.
 
-### Data Flow
+## Non-goals and Alternatives
 
-How does data move through the feature?
+Record excluded work and relevant alternatives with their trade-offs.
 
-## Alternatives Considered
+## Ordered Implementation Plan
 
-| Option | Pros | Cons | Why not? |
-|--------|------|------|----------|
-| ... | ... | ... | ... |
+- [ ] Establish baseline and correct misleading implementation guidance.
+- [ ] Implement the first independently verifiable increment.
+- [ ] Update affected documentation, skills, examples, and templates alongside code.
+- [ ] Run acceptance checks and reconcile this spec.
 
-## Implementation Plan
+Give each significant phase dependencies and an observable exit condition.
 
-- [ ] Step 1
-- [ ] Step 2
-- [ ] Step 3
+## Acceptance Criteria and Evidence
+
+Define testable outcomes. Record source/static checks, compilation, test execution,
+and live verification separately. Documentation completion is not runtime proof.
 
 ## Open Questions
 
-- [ ] Question 1?
-- [ ] Question 2?
+- [ ] What decision, missing evidence, or version mismatch could block implementation?
+
+## Deviations and Handoff
+
+Record material changes, remaining work, and local-only artifact/recovery caveats.
+Do not embed secrets or infer approval for installation, commits, or publication.

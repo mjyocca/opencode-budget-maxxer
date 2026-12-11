@@ -1,276 +1,325 @@
 # opencode-budget-maxxer
 
-Surface provider usage limits and quota data for OpenCode and GitHub Copilot backends, displayed in the TUI sidebar with per-session provider override.
+Provider usage limits and budgets for OpenCode Go, OpenCode Zen/Console, and
+GitHub Copilot, displayed in the terminal sidebar with per-session selection.
+
+> **V2 implementation.** The server quota service, RPC contract, reactive
+> sidebar, `/budget:show`, and `/budget:setup` are implemented for OpenCode 2.4.4.
+> Source checks and packed-package headless rendering pass, but interactive
+> behavior and live provider responses have not yet been validated in an OpenCode
+> TUI.
 
 ## Features
 
-- **Provider quota display** — Shows remaining usage limits for OpenCode Go, OpenCode Zen, and GitHub Copilot
-- **Per-session tracking** — Each session independently tracks which provider's quota to display
-- **Manual override** — Switch the sidebar to show any provider regardless of the active model via `/budget:show`
-- **Auto-follow** — Default mode follows the active model in each session
-- **TUI sidebar meter** — Visual budget meter with provider name, usage bar, and reset time
-- **Three built-in providers** — Go, Zen, and Copilot with auth resolution and API polling
+The V2 implementation currently provides:
+
+- Provider-specific quota bars, usage, and reset information.
+- Per-session selection through `/budget:show`, including manual overrides.
+- Automatic following of the provider used by the session.
+- All-provider overview through `Ctrl+Alt+O` or “Toggle budget overview.”
+- Official Go usage meters, OpenCode workspace budgets, and Copilot quota data.
+
+The V2 implementation preserves provider quota displays and per-session selection
+through the official sidebar, selected-model following, and server-to-TUI RPC.
+Use `/budget:setup` for provider status and setup guidance; live-host validation
+remains pending.
+
+Go uses the documented `/inference/go/v1/usage` API with the connected OpenCode
+account (or `OPENCODE_API_KEY`). OpenCode Zen/Console displays configured
+workspace budgets through the official OpenCode usage-limits API. Its prepaid
+credit balance and auto-reload are omitted because no public API exposes them.
+Copilot still depends on GitHub's internal quota endpoint, which may change.
 
 ## Demo
 
+These are screenshots of the legacy implementation, not evidence of live V2
+provider behavior. They will be replaced after host UI validation.
+
 <p align="center">
-  <img src="docs/images/demo-opencode-go.png" alt="OpenCode Go budget meter" width="500" />
+  <img src="docs/images/demo-opencode-go.png" alt="Legacy OpenCode Go sidebar showing rolling, weekly, and monthly usage" width="500" />
   <br />
   <em>OpenCode Go</em>
 </p>
 
 <p align="center">
-  <img src="docs/images/demo-opencode-zen.png" alt="OpenCode Zen budget meter" width="500" />
+  <img src="docs/images/demo-opencode-zen.png" alt="Legacy OpenCode Zen sidebar showing balance and monthly spending limit" width="500" />
   <br />
   <em>OpenCode Zen</em>
 </p>
 
 <p align="center">
-  <img src="docs/images/demo-copilot.png" alt="GitHub Copilot budget meter" width="500" />
+  <img src="docs/images/demo-copilot.png" alt="Legacy GitHub Copilot sidebar showing monthly quota usage" width="500" />
   <br />
   <em>GitHub Copilot</em>
 </p>
 
 ## Installation
 
-For end users who want to use the plugin in their OpenCode setup.
+### OpenCode V2 — Development Install
 
-### Quick Install (Recommended)
-
-```bash
-bash <(curl -s https://raw.githubusercontent.com/mjyocca/opencode-budget-maxxer/main/scripts/install.sh)
-```
-
-This script:
-- Clones the plugin into OpenCode's global plugins directory
-- Installs dependencies and builds the plugin
-- Registers the server plugin in `opencode.json`
-- Registers the TUI plugin in `tui.json`
-- Works on macOS, Linux, and Windows
-
-### Manual Install
+From an existing checkout, install dependencies and register its directory:
 
 ```bash
-# 1. Clone into plugin directory
-git clone https://github.com/mjyocca/opencode-budget-maxxer.git \
-  ~/.config/opencode/plugins/opencode-budget-maxxer
-
-# 2. Install dependencies and build
-cd ~/.config/opencode/plugins/opencode-budget-maxxer
 pnpm install
-pnpm build
-
-# 3. Register server and TUI plugins
-pnpm plugin:install
+pnpm dev:install
 ```
 
-**Note:** On macOS, use `~/Library/Application Support/opencode/plugins/opencode-budget-maxxer` instead.
+`pnpm plugin:install` is an alias for the same registration. It adds one absolute
+package-directory entry in the server's `opencode.json(c)`:
 
-The `plugin:install` command registers the plugin in two config files:
-- **Server plugin**: Added to `opencode.json` in your config directory
-- **TUI plugin**: Added to `tui.json` in your config directory
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["/absolute/path/to/opencode-budget-maxxer"]
+}
+```
 
-Both configs use `comment-json` to preserve any existing comments and settings.
+That entry loads both server and TUI package parts. A configured local path must
+name a directory, not `dist/index.js`. Do not add a second TUI entry:
+global `cli.json` is for terminal settings and TUI-only plugins.
 
-### Updating
+The helpers register this checkout; they do not clone, pull, build, install
+dependencies, or restart OpenCode. Config changes reload automatically; use
+`/reload` if needed. After registering, they print read-only warnings for common
+loading hazards: another copy of this package autodiscovered under a config
+`plugins/` directory, legacy `tui.json` entries referencing this checkout, and a
+stale `dist/` build the package exports no longer reference. When the config
+changed, they also note that a long-running background service can cache the
+previous plugin entrypoints; `opencode service restart` re-resolves them.
+
+The plugin displays provider quota data and workspace budgets in its sidebar and
+provides `/budget:show`, `/budget:setup`, and the overview toggle. These behaviors
+have source, type-check, and headless rendering coverage, but have not been
+exercised inside an actual OpenCode host.
+
+The default user configuration directory is `~/.config/opencode` on all platforms,
+including macOS. The helper honors `OPENCODE_CONFIG_DIR` first, then
+`$XDG_CONFIG_HOME/opencode`. It uses an existing `opencode.json` or `opencode.jsonc`,
+or creates `opencode.jsonc` if neither exists. If both exist, choose explicitly:
 
 ```bash
-cd ~/.config/opencode/plugins/opencode-budget-maxxer
-git pull
-pnpm install
-pnpm build
+pnpm dev:install --config "/path/to/project/opencode.jsonc"
 ```
 
-### Uninstalling
+The explicit path can also select project-local config. Review the other file
+for duplicate registrations; the helper does not edit multiple configs at once.
+Do not confuse user config with macOS system/managed configuration.
+See the official [plugin loading guide](https://opencode.ai/docs/plugins).
+
+### Existing Dev Registrations
+
+The installer preserves comments, unrelated settings, plugin order, and options.
+For a legacy-only `plugin` list it converts registration syntax to `plugins`,
+including package/options tuples, so unrelated entries are not hidden by the new
+field. This does not port other plugins' implementation code. If a nonempty legacy
+list coexists with `plugins` (even an empty native list), or duplicate checkout
+entries have conflicting options, it stops without writing and asks you to
+reconcile the config.
+
+Old directory entries and this checkout's `dist/index.js` or `dist/tui.tsx`
+registrations are normalized to the checkout directory. Installed npm versions,
+similarly named checkouts, and disable rules are not removed.
+
+Separate V1 server/TUI installer scripts have been removed. The local Bash
+wrappers `bash scripts/install.sh` and `bash scripts/uninstall.sh` now delegate to
+the same V2 helper; they are not remote clone/bootstrap scripts.
+
+Old entries in `tui.json` are no longer needed. If V2 migrated a duplicate entry
+into `cli.json`, review and remove only this plugin's redundant TUI entry there.
+The helpers intentionally leave terminal config files untouched.
+
+### Unregister This Checkout
 
 ```bash
-# From the plugin directory
-pnpm plugin:uninstall
-
-# Then remove the directory
-rm -rf ~/.config/opencode/plugins/opencode-budget-maxxer
+pnpm dev:uninstall
 ```
 
-Or use the uninstall script:
+`pnpm plugin:uninstall` is equivalent. Pass the same `--config` path if you chose
+one during registration. Unregistering removes only this checkout's entries;
+source, dependencies, credentials, and terminal config files are retained.
 
-```bash
-bash <(curl -s https://raw.githubusercontent.com/mjyocca/opencode-budget-maxxer/main/scripts/uninstall.sh)
-```
-
-### After Installation
-
-Restart OpenCode to activate the plugin. The budget meter will appear in the sidebar once a session is active. Use `/budget:show` to switch providers.
-
----
+A checkout under an automatically discovered OpenCode `plugins/` directory can
+still load without an explicit entry. To disable that case, move the checkout
+outside discovery or use a reviewed plugin disable rule. The helper never deletes
+the checkout.
 
 ## Development
 
-For developers who want to contribute to or modify the plugin.
+### Prerequisites and Checks
 
-### Prerequisites
-
-- Node.js >= 20.0.0
-- pnpm >= 10.0.0
-- Git
-
-### Getting Started
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/mjyocca/opencode-budget-maxxer.git
-   cd opencode-budget-maxxer
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   pnpm install
-   ```
-
-3. **Build the plugin:**
-   ```bash
-   pnpm build
-   ```
-
-4. **Set up local environment:**
-   
-   Copy the example environment file:
-   ```bash
-   cp .env.local.example .env.local
-   ```
-   
-   Or set the environment variable directly:
-   ```bash
-   export OPENCODE_CONFIG_CONTENT='{"plugin":["./dist/index.js"]}'
-   ```
-   
-   This tells OpenCode to load the server plugin from your local workspace using a relative path.
-
-5. **Register TUI plugin:**
-   ```bash
-   pnpm dev:install
-   ```
-   
-   This adds your workspace to `~/.config/opencode/tui.json` so the TUI plugin loads from your local build.
-
-6. **Start OpenCode:**
-   
-   Launch OpenCode from the plugin directory. The budget meter should appear in the sidebar.
-
-### Development Workflow
+Use Node.js >=26.4 and pnpm 10. The installed-package smoke test also requires
+Bun >=1.3.14 and npm. Run commands from the repository root:
 
 ```bash
-# Watch mode for server plugin (auto-rebuilds on changes)
-pnpm dev
-
-# Rebuild TUI plugin (must be done manually after changes to src/tui.tsx)
-pnpm build
-
-# Type-check without emitting
-pnpm build:check
-
-# Run tests
+pnpm install
+pnpm run build:check
 pnpm test
+pnpm run check:package
 ```
 
-After making changes:
-1. For server plugin (`src/index.ts`, `src/providers/`, etc.): Changes are auto-rebuilt in watch mode. Restart OpenCode to pick up changes.
-2. For TUI plugin (`src/tui.tsx`): Run `pnpm build` to copy the file to `dist/`, then restart OpenCode.
+The public entrypoints are type-checked against `@opencode/plugin@2.4.4`. The
+project also enables `noUncheckedIndexedAccess` and `noImplicitOverride`.
 
-### Local Development Scripts
+### Current Scripts
 
-| Script | Description |
-|--------|-------------|
-| `pnpm dev:install` | Register TUI plugin for local development |
-| `pnpm dev:uninstall` | Unregister TUI plugin |
-| `pnpm build` | Build both server and TUI plugins |
-| `pnpm dev` | Watch mode (server only) |
+| Command | Current behavior |
+|---------|------------------|
+| `pnpm build` | Type-check the TS/TSX source exports; no emitted build artifacts |
 | `pnpm build:check` | Type-check without emitting |
-| `pnpm test` | Run test suite |
+| `pnpm dev` | Watch TypeScript checks without emitting |
+| `pnpm check:package` | Pack, install into a fresh temporary consumer, and headlessly render the sidebar |
+| `pnpm test` | Run the Vitest suite |
 | `pnpm test:watch` | Run tests in watch mode |
+| `pnpm plugin:install` / `plugin:uninstall` | Register/unregister this directory once for both V2 parts |
+| `pnpm dev:install` / `dev:uninstall` | Aliases for the unified registration workflow |
+| `pnpm debug` | Launch OpenCode with debug logging; redirects stderr to `opencode-debug.log` |
+| `pnpm debug:tail` | Follow `opencode-debug.log` |
 
-### Debugging
+The debug launcher is a generic OpenCode wrapper, not part of the retired V1
+provider implementation.
 
-Enable debug logging:
+As an alternative to writing config, `.env.local.example` generates native inline
+config with an absolute checkout directory:
+
 ```bash
-export OPENCODE_LOG_LEVEL=DEBUG
-export OPENCODE_PRINT_LOGS=1
+# Run from this repository's root, before launching the server that will use it.
+source .env.local.example
 ```
 
-Then filter logs:
-```bash
-opencode 2>&1 | grep "budget-maxxer"
+This replaces `OPENCODE_CONFIG_CONTENT`, so merge any other inline settings you
+need. An already-running shared service does not inherit exports from a new TUI
+shell. Existing ignored `.env.local` copies are not rewritten automatically;
+replace their old single-file `plugin` setting if you use that alternative.
+
+`pnpm check:package` needs network access to install the packed package and host UI
+peers into a temporary directory, with lifecycle scripts disabled. It cleans up
+that directory and never starts OpenCode or edits user/service configuration.
+This tests installed imports and rendering, not real host registration/reload.
+
+V2 config normally reloads automatically; `/reload` forces a full reload.
+Unwatched local source dependencies may need additional handling. Routine config
+edits should not require restarting the shared background service.
+
+### Credentials and Remote Clients
+
+Go uses the V2 OpenCode integration connection first, then `OPENCODE_API_KEY` from
+the server environment. Zen/Console budgets use the connected account available
+to the TUI client and require `/connect`. Copilot uses the V2
+`github-copilot` integration connection first. For PAT fallback, the server can
+read `GITHUB_TOKEN`, `COPILOT_TOKEN`, or `COPILOT_GITHUB_TOKEN`; `copilotTokenEnv`
+can select which supported name to check first.
+
+Configure the non-secret environment variable name in the existing plugin entry;
+do not add a second entry for the same plugin:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "opencode-budget-maxxer",
+      "options": {
+        "copilotTokenEnv": "COPILOT_TOKEN",
+      },
+    },
+  ],
+}
 ```
 
-Or use the debug script:
-```bash
-pnpm debug
+Replace `package` with the package or local directory already used by your
+configuration. The option contains only the variable name, never the token
+value; native `/connect` credentials remain preferred.
+
+The shared OpenCode service does not inherit environment variables from a TUI
+shell. To make the PAT available to it, set the service environment and restart
+the service:
+
+```sh
+opencode service set env COPILOT_TOKEN "$COPILOT_TOKEN"
+opencode service restart
 ```
 
-### Project Structure
+This keeps the literal token out of shell history, but OpenCode receives it as a
+command argument and saves it in the service environment configuration. Treat
+that setting as sensitive; it is not a credential vault. The selected variable
+must match `copilotTokenEnv`.
 
-```
-opencode-budget-maxxer/
-├── src/
-│   ├── index.ts          # Server plugin — hooks, tools, chat.headers
-│   ├── tui.tsx           # TUI plugin — sidebar slot, /budget:show command
-│   ├── cache.ts          # Per-session quota cache, mutex, provider alias mapping
-│   ├── lib/              # Shared utilities (HTTP, auth, config, hooks)
-│   └── providers/        # Provider implementations (Go, Zen, Copilot)
-├── tests/                # Test suite
-├── scripts/              # Build and installation scripts
-├── dist/                 # Build output
-└── docs/                 # Documentation and images
-```
+For the V2 target, provider requests and credentials belong to the server.
+Environment values in a new TUI shell do not update an already-running shared
+service. Remote clients must not need local copies of server credentials or
+cache files. Browser-opening setup actions should still run on the TUI machine.
 
-### Key Design Decisions
+Never commit or share API keys, tokens, auth headers, or real credential fixtures.
+Persistent cookie storage is not part of the migration.
 
-- **One-way dependency arrow**: `index.ts` → `providers/` → `lib/`
-- **Mutex-protected cache**: All cache read-modify-write operations serialized
-- **Provider ID aliases**: `mapProviderID()` normalizes provider IDs across opencode versions
-- **Slot-driven session tracking**: `sidebar_content` slot props provide reliable session context
-- **Per-session override**: `setSessionOverrideProvider()` stores user preference per session
+### Diagnostics
 
----
+Start with `opencode service status` and inspect existing installed-build logs at
+`~/.local/share/opencode/log/opencode.log`. Filter by process `role`, run ID, and
+plugin identifier. See the official
+[troubleshooting guide](https://opencode.ai/docs/troubleshooting).
+
+Only change service environment, restart a shared service, or launch a test server
+when the side effects are acceptable. Redact secrets and user content before
+sharing logs.
+
+If the plugin fails to load with "Plugin must export a default definition with an
+id and an effect or setup function", check the logged `entrypoint=` path:
+
+- `dist/index.js` means a V1 build is being loaded. A background service started
+  before the package exports changed can keep that entrypoint cached even after
+  config reloads; `opencode service restart` re-resolves it to the source exports.
+- A path under a config `plugins/` directory is an autodiscovered copy that loads
+  alongside the configured checkout. Move stale copies outside discovery.
+- Legacy `tui.json` registrations are ignored by V2; archive them to avoid
+  confusion. The installer warns about all three hazards without changing files.
+
+`opencode plugin list` shows the host's current plugin status.
 
 ## Architecture
 
-```
+Current code locations:
+
+```text
 src/
-├── index.ts                  # Server plugin — hooks, tools, chat.headers
-├── tui.tsx                   # TUI plugin — sidebar slot, /budget:show command
-├── cache.ts                  # Per-session quota cache with mutex, provider alias mapping
-├── lib/
-│   ├── core/                 # Constants, types
-│   ├── http/                 # HTTP fetch wrapper, retry, errors
-│   ├── auth/                 # Auth file reader, credential resolution
-│   ├── provider/             # Provider result types, helpers
-│   ├── hooks/                # Hook composition utilities
-│   └── ...                   # Config discovery, runtime paths, mutex, etc.
-└── providers/
-    ├── opencode-go/          # Go provider — auth, API, adapter
-    ├── opencode-zen/         # Zen provider — auth, API, adapter
-    └── copilot/              # Copilot provider — auth, API, adapter
+  index.ts          V2 server quota service, polling, and RPC handlers
+  tui.tsx           Official sidebar slot and provider commands
+  rpc.ts            Validated snapshot, override, refresh, and event contract
+  server/           Credentials, provider adapters, quota service, and legacy importer
+  providers/        Go/Copilot fetch adapters and pure Zen budget domain logic
+  tui/              Snapshot and Zen lifecycles, view models, and renderers
+  lib/              Shared provider contracts, metadata, and HTTP/runtime utilities
+tests/              Provider, package, entrypoint, and utility tests
+scripts/            Unified V2 registration, package smoke test, debug launcher
 ```
 
-### Key Design Decisions
+The V2 data path uses server-owned quota state and persistent overrides, a shared
+validated RPC contract, and a reactive TUI using `sidebar.content`. The
+read-only legacy override importer migrates old user data; quota snapshots are
+not transported through cache files.
 
-- **One-way dependency arrow**: `index.ts` → `providers/` → `lib/`
-- **Mutex-protected cache**: All cache read-modify-write operations serialized
-- **Provider ID aliases**: `mapProviderID()` normalizes provider IDs across opencode versions
-- **Slot-driven session tracking**: `sidebar_content` slot props provide reliable session context
-- **Per-session override**: `setSessionOverrideProvider()` stores user preference per session
-
----
+For boundaries, lifecycle, migration caveats, and authoritative API links, read
+[OpenCode Plugin Architecture](docs/instructions/opencode-plugin-architecture.md)
+and [SDK Reference](docs/instructions/sdk-reference.md). Contributor-specific
+instructions live in [AGENTS.md](AGENTS.md).
 
 ## Exports
 
-| Export Path | File | Purpose |
-|-------------|------|---------|
-| `.` | `dist/index.js` | Server plugin (default) |
-| `./server` | `dist/index.js` | Server plugin (explicit) |
-| `./tui` | `dist/tui.tsx` | TUI plugin (raw TSX) |
+| Export | Source |
+|--------|--------|
+| `.` / `./server` | `src/index.ts` |
+| `./tui` | `src/tui.tsx` |
+| `./rpc` | `src/rpc.ts` |
 
----
+The published runtime graph includes the V2 service, provider fetchers, pure Zen
+budget domain logic, shared metadata, and TUI renderers. The read-only legacy
+override importer remains for existing user cache data.
+
+## Specifications
+
+See [the specification workflow](docs/specs/README.md) for shared specs and
+explicitly requested local-only plans. An ignored plan is not included in the
+published package or a normal clone.
 
 ## License
 

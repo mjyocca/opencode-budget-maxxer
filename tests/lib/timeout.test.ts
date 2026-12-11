@@ -47,6 +47,19 @@ describe("withTimeout", () => {
     expect((caughtError as TimeoutError).message).toBe("Custom timeout");
   });
 
+  it("preserves a rejected operation without leaving a timeout active", async () => {
+    const failure = new Error("request failed");
+    await expect(withTimeout(Promise.reject(failure), 10_000)).rejects.toBe(failure);
+  });
+
+  it("runs timeout cleanup when the deadline expires", async () => {
+    const onTimeout = vi.fn();
+    const pending = new Promise<never>(() => {});
+    await expect(withTimeout(pending, 1, undefined, onTimeout))
+      .rejects.toBeInstanceOf(TimeoutError);
+    expect(onTimeout).toHaveBeenCalledOnce();
+  });
+
   it("throws TimeoutError for 0ms timeout", async () => {
     let caughtError = false;
     try {

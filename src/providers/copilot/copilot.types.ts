@@ -1,10 +1,3 @@
-export interface CopilotAuthEntry {
-  type: string;
-  access?: string;
-  refresh?: string;
-  expires?: number;
-}
-
 export interface CopilotQuotaSnapshot {
   entitlement: number;
   remaining: number;

@@ -1,228 +1,132 @@
 ---
 name: plugin-server
-description: Use ONLY when developing opencode server plugins. Covers hook registration, tool definitions, event handling, plugin lifecycle, and SDK patterns. Use when editing src/index.ts or adding server-side plugin functionality.
+description: Develop OpenCode V2 server plugins using Plugin.define, domain hooks and transforms, tools, RPC, and cleanup. Use when editing server initialization, provider polling, or the server side of the TUI contract.
 ---
 
-# Server Plugin Development
+# V2 Server Plugin Development
 
-For the complete opencode plugin architecture reference, see `docs/instructions/opencode-plugin-architecture.md`.
+Before implementation, fetch the
+[official server guide](https://opencode.ai/docs/build/plugins/server) and compare
+the chosen APIs with the target release's exported types. For a V1 port, also read
+the [migration guide](https://opencode.ai/docs/build/plugins/migrate-v1).
+Do not use internal host source paths as public API contracts.
 
-## Plugin Entry Point
-
-A plugin module exports a `Plugin` function that returns hooks:
-
-```ts
-import type { Plugin } from "@opencode-ai/plugin"
-import { tool } from "@opencode-ai/plugin"
-
-export const MyPlugin: Plugin = async ({ client, project, directory, worktree, $ }) => {
-  return {
-    dispose: async () => { /* cleanup */ },
-    tool: { myTool: myToolDef },
-    event: async ({ event }) => { /* handle events */ },
-  }
-}
-
-export default MyPlugin
-```
-
-### Context Parameters
-
-| Parameter | Description |
-|-----------|-------------|
-| `client` | Opencode SDK client for sessions, files, TUI, auth |
-| `project` | Current project identifier (string or null) |
-| `directory` | Current working directory |
-| `worktree` | Git worktree path (string or null) |
-| `$` | Bun shell API for executing commands |
-
-## Available Hooks
-
-| Hook | Purpose |
-|------|---------|
-| `dispose` | Lifecycle cleanup when plugin is unloaded |
-| `event({ event })` | Every bus event (see full event list below) |
-| `config(cfg)` | Called once on init with merged config |
-| `chat.message` | Transform message before sending to model |
-| `chat.params` | Transform request parameters (model, temperature, etc.) |
-| `chat.headers` | Add or modify HTTP headers for the request |
-| `tool.execute.before` | Runs before any tool executes |
-| `tool.execute.after` | Runs after any tool executes |
-| `tool.definition` | Transform a tool's definition |
-| `command.execute.before` | Runs before a slash command executes |
-| `shell.env` | Inject environment variables into shell execution |
-| `permission.asked` | Intercept permission requests |
-| `permission.replied` | Runs after a permission decision is made |
-| `experimental.session.compacting` | Inject context into compaction prompt or replace it |
-
-## Defining Tools
+## Entrypoint and Context
 
 ```ts
-const myTool = tool({
-  description: "What this tool does.",
-  args: {
-    // zod schema for arguments
-  },
-  execute: async (args) => {
-    return {
-      title: "Tool Result Title",
-      output: "Markdown output",
-    }
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "example",
+  async setup(ctx) {
+    const directory = ctx.location.directory
+    const enabled = ctx.options.enabled !== false
+    await ctx.storage.set("last-load", { directory, enabled })
   },
 })
 ```
 
-Register in the plugin return:
-```ts
-return {
-  tool: { myTool },
-}
-```
+The context exposes domains such as `ctx.session`, `ctx.integration`, `ctx.tool`,
+`ctx.rpc`, and `ctx.storage`. It is not the V1 `{ client, directory, $ }` input.
+`ctx.location` describes this instance, not every session/event it may observe.
 
-## Event Handling
+## Hooks and Transforms
 
-```ts
-event: async ({ event }) => {
-  if (event.type !== "session.idle") return
+- Intercept operations with domain hooks, for example
+  `await ctx.session.hook("model.request", event => { ... })`.
+- Register definitions through domain transforms. Keep transform callbacks
+  synchronous, cheap, and repeatable; perform one-time I/O outside them.
+- Registrations are scoped to plugin lifetime. Keep a registration only when
+  earlier explicit disposal is necessary.
+- Read the hook's semantics, not just its closest V1 name. Prompt admission
+  precedes model resolution; model context and native HTTP are different layers.
+- For provider tracking, auxiliary title/compaction/generate requests must not
+  override the selected provider. Check `kind` when using request hooks.
 
-  const sessionId = event.properties?.sessionID
-  if (!sessionId) return
+## Tools
 
-  // Fetch session messages
-  const resp = await client.session.messages({ path: { id: sessionId } })
-  const messages = resp.data ?? []
-
-  // Process messages...
-}
-```
-
-## Common Events
-
-| Event | When |
-|-------|------|
-| `session.created` | New session started |
-| `session.idle` | Session waiting for input |
-| `message.updated` | Message content changed |
-| `file.edited` | File was modified |
-| `tool.execute.before` | Before any tool runs |
-| `tool.execute.after` | After any tool completes |
-
-**Full event list:** See [Event Reference](../../docs/instructions/opencode-plugin-architecture.md#event-reference) or [SDK Event type](https://github.com/anomalyco/opencode/blob/dev/packages/sdk/js/src/gen/types.gen.ts)
-
-## Client API
-
-| Method | Purpose |
-|--------|---------|
-| `client.session.messages({ path: { id } })` | Get session messages |
-| `client.session.get({ path: { id } })` | Get session metadata (model, provider, parentID) |
-| `client.config.get()` | Get merged config |
-| `client.config.providers()` | Get provider catalog (for pricing) |
-| `client.tui.showToast({ body: { message, variant, duration } })` | Show toast notification |
-| `client.app.log({ body: { service, level, message, extra } })` | Structured logging |
-
-For complete SDK reference, see [SDK Reference](../../../docs/instructions/sdk-reference.md).
-
-## Toast Notifications
+Illustrative complete server module:
 
 ```ts
-client.tui.showToast({
-  body: {
-    message: "Your message here",
-    variant: "info" | "success" | "warning" | "error",
-    duration?: 9000, // milliseconds
-    title?: "Optional title",
-  },
-}).catch(() => {})
-```
+import { Plugin } from "@opencode/plugin"
 
-Toasts are **non-blocking** — always `.catch(() => {})` to prevent unhandled rejections.
-
-## Logging
-
-**Always use `client.app.log()` in server plugins:**
-
-```ts
-export const MyPlugin: Plugin = async ({ client }) => {
-  await client.app.log({
-    body: {
-      service: "my-plugin",
-      level: "info",
-      message: "Plugin initialized",
-      extra: { project, directory },
-    },
-  })
-  
-  return {
-    event: async ({ event }) => {
-      await client.app.log({
-        body: {
-          service: "my-plugin",
-          level: "debug",
-          message: `Event: ${event.type}`,
-          extra: { sessionID: event.properties.sessionID },
+export default Plugin.define({
+  id: "example.tools",
+  async setup(ctx) {
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: "greeting",
+        description: "Return a greeting.",
+        input: {
+          type: "object",
+          properties: { name: { type: "string" } },
+          required: ["name"],
+          additionalProperties: false,
+        },
+        async execute(input) {
+          const { name } = input as { name: string }
+          return { content: `Hello ${name}!` }
         },
       })
-    },
-  }
-}
+    })
+  },
+})
 ```
 
-See [plugin-logging](../plugin-logging/SKILL.md) for complete patterns including debug modes and TUI fallback.
+Use the target SDK's supported input schemas and structured result. Pass executor
+`context.signal` to cancellable work. Do not swallow permission denials as
+successful tool output.
 
-## Config Loading
+## Events and Resource Ownership
 
-```ts
-import { readFileSync, existsSync } from "fs"
-import { homedir } from "os"
-import { join } from "path"
+Use `ctx.event.subscribe({ types, signal })`, an async iterable, for public events.
+Abort the stream during cleanup and handle unexpected stream failure explicitly.
+Do not copy V1 `event.properties` payload assumptions; use inferred event types.
 
-function loadConfig(projectDirectory: string) {
-  const candidates = [
-    join(projectDirectory, ".opencode", "my-plugin.config.json"),
-    join(homedir(), ".config", "opencode", "my-plugin.config.json"),
-  ]
+Return cleanup from `setup` for owned timers, requests, sockets, and subscriptions.
+If setup fails after allocating resources, clean up those resources before
+rethrowing. Prevent overlapping polls, handle asynchronous errors, and abort
+in-flight requests when unloaded. One provider's cleanup failure must not stop
+the others from cleaning up.
 
-  for (const configPath of candidates) {
-    if (!existsSync(configPath)) continue
-    try {
-      const raw = readFileSync(configPath, "utf-8")
-        .replace(/\/\/[^\n]*/g, "")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-      return JSON.parse(raw)
-    } catch {}
-  }
+## RPC Boundary
 
-  return { /* defaults */ }
-}
-```
+Before defining methods/events, read the
+[RPC guide](https://opencode.ai/docs/build/plugins/rpc) and
+[project architecture](../../../docs/instructions/opencode-plugin-architecture.md).
 
-## Deduplication Pattern
+1. Define a shared validated contract with `Rpc.define` from
+   `@opencode/plugin/rpc`; do not import provider implementations into it.
+2. Register implementations with `await ctx.rpc.register(contract, handlers)`.
+3. Use the registration's `events.emit` for validated object event payloads.
+4. Declare expected errors; reserve `rpc.*` names for the framework.
+5. Propagate cancellation and validate session/location association. In
+   `@opencode/plugin@2.4.4`, `ctx.location` is the plugin instance's location,
+   not the incoming session's location. Before reading or mutating session-keyed
+   state, resolve the session with `await ctx.session.get({ sessionID })` and
+   compare `session.location.directory` with `ctx.location.directory`. Fail
+   closed if lookup fails or the locations differ, and pass the RPC
+   `context.signal` to the lookup. Verify the return shape again when targeting
+   a different SDK release.
 
-```ts
-const inFlightSessions = new Set<string>()
+Every method needs input/output schemas, and the contract needs an `events` map,
+even when empty. A no-value method can accept and return `{}` under object schemas;
+do not return `undefined` when an object is required.
 
-event: async ({ event }) => {
-  if (event.type !== "session.idle") return
-  const sessionId = event.properties?.sessionID
-  if (!sessionId || inFlightSessions.has(sessionId)) return
-  inFlightSessions.add(sessionId)
+The server owns credentials and quota state. Never expose secrets through RPC.
+Serialize durable override changes and publish revisions so stale responses cannot
+replace newer state. Events are live-only, not a durable queue.
 
-  try {
-    // process...
-  } finally {
-    inFlightSessions.delete(sessionId)
-  }
-}
-```
+## Configuration and Credentials
 
-## Atomic File Writes
+Use `ctx.options` for plugin options and `ctx.storage` for ordinary durable JSON
+state. Inspect storage scope and concurrency behavior; do not assume transactions.
+Read [plugin-config-patterns](../plugin-config-patterns/SKILL.md) before changing
+credentials. The provider API key and a dashboard browser cookie are not
+interchangeable.
 
-```ts
-import { writeFileSync } from "fs"
+## Verification
 
-async function atomicWrite(path: string, data: object) {
-  const tmpPath = path + ".tmp"
-  writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf-8")
-  await rename(tmpPath, path)
-}
-```
+Test registration, invalid input, errors, account/location isolation, cancellation,
+and reload cleanup. Test the actual published file layout. For diagnostics, use
+[plugin-logging](../plugin-logging/SKILL.md); never dump credential objects.

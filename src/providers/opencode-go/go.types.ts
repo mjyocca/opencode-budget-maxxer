@@ -1,11 +1,7 @@
-export interface GoCredentials {
-  authCookie: string;
-  workspaceId: string;
-}
-
 export interface GoWindow {
   usagePercent: number;
   resetInSec: number;
+  limited: boolean;
 }
 
 export interface GoRateLimit {

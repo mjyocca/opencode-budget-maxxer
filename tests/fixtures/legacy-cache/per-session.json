@@ -1,0 +1,27 @@
+{
+  "entries": [
+    {
+      "provider": "opencode-go",
+      "timestamp": 1700000000000,
+      "data": {
+        "rolling5h": {
+          "usagePercent": 45,
+          "resetInSec": 3600
+        }
+      }
+    }
+  ],
+  "sessions": {
+    "session-pinned": {
+      "activeProvider": "opencode-go",
+      "overrideProvider": "copilot"
+    },
+    "session-auto": {
+      "activeProvider": "opencode"
+    },
+    "session-unsupported": {
+      "overrideProvider": "unknown-provider"
+    }
+  },
+  "updatedAt": 1700000000000
+}

@@ -30,24 +30,40 @@ export function withTimeout<T>(
   promise: Promise<T>,
   ms: number,
   message?: string,
+  onTimeout?: () => void,
 ): Promise<T> {
   if (ms <= 0) {
-    throw new TimeoutError(message ?? "Timeout of 0ms", 0);
+    const error = new TimeoutError(message ?? "Timeout of 0ms", 0);
+    try {
+      onTimeout?.();
+    } catch {
+      // Cleanup failures must not replace the timeout result.
+    }
+    void promise.catch(() => {});
+    throw error;
   }
 
-  let resolved = false;
+  let settled = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const cleanup = () => {
+    if (settled) return;
+    clearTimeout(timer);
+    settled = true;
+  };
   const timeoutPromise = new Promise<never>((_, reject) => {
-    const timer = setTimeout(() => {
-      reject(new TimeoutError(message ?? "Timed out after " + ms + "ms", ms));
-    }, ms);
-
-    promise.finally(() => {
-      if (!resolved) {
-        clearTimeout(timer);
-        resolved = true;
+    timer = setTimeout(() => {
+      const error = new TimeoutError(message ?? "Timed out after " + ms + "ms", ms);
+      settled = true;
+      reject(error);
+      try {
+        onTimeout?.();
+      } catch {
+        // Cleanup failures must not replace the timeout result.
       }
-    });
+    }, ms);
   });
 
+  // `then` handles both outcomes without creating an ignored rejected promise.
+  void promise.then(cleanup, cleanup);
   return Promise.race([promise, timeoutPromise]) as Promise<T>;
 }
