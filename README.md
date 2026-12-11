@@ -33,19 +33,20 @@ Copilot still depends on GitHub's internal quota endpoint, which may change.
 ## Demo
 
 These V2 component previews use fixed mock snapshots and the headless OpenTUI
-renderer. They are not live provider data or screenshots of the OpenCode host
-UI. Regenerate them with `pnpm screenshots:previews` (requires Bun and Docker):
+renderer. The overview includes OpenCode Go, Zen, and Copilot. They are not live
+provider data or screenshots of the OpenCode host UI. Regenerate them with
+`pnpm screenshots:previews` (requires Bun and Docker):
 
 <p align="center">
   <img src="docs/images/v2-go-sidebar-preview.png" alt="Headless Budget Maxxer OpenCode Go sidebar preview with mock quota data" width="500" />
   <br />
-  <em>OpenCode Go — mock data</em>
+  <em>OpenCode Go detail — mock data</em>
 </p>
 
 <p align="center">
-  <img src="docs/images/v2-copilot-sidebar-preview.png" alt="Headless Budget Maxxer GitHub Copilot sidebar preview with mock quota data" width="500" />
+  <img src="docs/images/v2-overview-sidebar-preview.png" alt="Headless Budget Maxxer all-provider overview with mock Go, Zen, and Copilot quota data" width="500" />
   <br />
-  <em>GitHub Copilot — mock data</em>
+  <em>All-provider overview — mock data</em>
 </p>
 
 ## Installation

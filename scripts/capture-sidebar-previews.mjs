@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temporary = mkdtempSync(join(tmpdir(), "budget-maxxer-vhs-"));
 const vhsImage = "ghcr.io/charmbracelet/vhs:v2.0.0";
-const providers = ["go", "copilot"];
+const previews = ["go", "overview"];
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -55,15 +55,15 @@ Sleep 1s
 try {
   run("docker", ["info", "--format", "{{.ServerVersion}}"]);
 
-  for (const provider of providers) {
+  for (const preview of previews) {
     const frame = run("bun", [
       "--preload",
       "@opentui/solid/preload",
       "scripts/render-sidebar-preview.tsx",
-      provider,
+      preview,
     ]);
-    writeFileSync(join(temporary, `${provider}.ansi`), frame);
-    writeFileSync(join(temporary, `${provider}.tape`), tapeFor(provider));
+    writeFileSync(join(temporary, `${preview}.ansi`), frame);
+    writeFileSync(join(temporary, `${preview}.tape`), tapeFor(preview));
 
     run("docker", [
       "run",
@@ -71,12 +71,12 @@ try {
       "--volume",
       `${temporary}:/vhs`,
       vhsImage,
-      `${provider}.tape`,
+      `${preview}.tape`,
     ], { stdio: "inherit" });
 
     copyFileSync(
-      join(temporary, `${provider}.png`),
-      join(root, `docs/images/v2-${provider}-sidebar-preview.png`),
+      join(temporary, `${preview}.png`),
+      join(root, `docs/images/v2-${preview}-sidebar-preview.png`),
     );
   }
 } catch (error) {

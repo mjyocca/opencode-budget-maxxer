@@ -5,14 +5,14 @@ import { testRender } from "@opentui/solid";
 import type { BudgetSnapshot } from "../src/lib/core/budget-contract.ts";
 import { BudgetMeterView } from "../src/tui/components/BudgetMeterView.tsx";
 
-type PreviewProvider = "go" | "copilot";
+type PreviewMode = "go" | "overview";
 
-const snapshots = {
-  go: {
-    revision: 1,
-    sessionID: "readme-preview-go",
-    override: null,
-    providers: [{
+const snapshot = {
+  revision: 1,
+  sessionID: "readme-preview",
+  override: null,
+  providers: [
+    {
       providerID: "opencode-go",
       status: "ok",
       updatedAt: 1,
@@ -23,13 +23,8 @@ const snapshots = {
         weekly: { usagePercent: 25, resetInSec: 3_600, limited: false },
         monthly: { usagePercent: 9, resetInSec: 7_200, limited: false },
       },
-    }],
-  },
-  copilot: {
-    revision: 1,
-    sessionID: "readme-preview-copilot",
-    override: null,
-    providers: [{
+    },
+    {
       providerID: "copilot",
       status: "ok",
       updatedAt: 1,
@@ -50,21 +45,34 @@ const snapshots = {
         organizations: [],
         unlimited: false,
       },
-    }],
-  },
-} satisfies Record<PreviewProvider, BudgetSnapshot>;
+    },
+  ],
+} satisfies BudgetSnapshot;
 
 const argument = process.argv[2];
-if (argument !== "go" && argument !== "copilot") {
-  console.error("Usage: render-sidebar-preview.tsx <go|copilot>");
+if (argument !== "go" && argument !== "overview") {
+  console.error("Usage: render-sidebar-preview.tsx <go|overview>");
   process.exitCode = 2;
 } else {
-  const provider: PreviewProvider = argument;
-  const snapshot = snapshots[provider];
+  const mode: PreviewMode = argument;
   const rpc = {
     getSnapshot: async () => snapshot,
     events: { on: () => () => {} },
   };
+  const usageLimits = async () => ({
+    data: {
+      budgets: [{
+        id: "readme-preview-zen",
+        limit: 50,
+        spent: 15,
+        scope: "each" as const,
+        per: "set" as const,
+        coverage: "all" as const,
+        shared: false,
+        resetsAt: Date.UTC(2027, 0, 1),
+      }],
+    },
+  });
   const context = {
     theme: {
       text: {
@@ -79,10 +87,7 @@ if (argument !== "go" && argument !== "copilot") {
     },
     ui: {
       model: {
-        current: () => ({
-          providerID: provider === "go" ? "opencode-go" : "copilot",
-          modelID: "demo",
-        }),
+        current: () => ({ providerID: "opencode-go", modelID: "demo" }),
       },
     },
     location: { directory: "/demo" },
@@ -90,13 +95,19 @@ if (argument !== "go" && argument !== "copilot") {
       on: () => () => {},
       location: { default: () => ({ directory: "/demo" }) },
     },
-    client: { rpc: () => rpc },
+    client: {
+      rpc: () => rpc,
+      experimental: { usage: { limits: usageLimits } },
+    },
   } as unknown as Tui.Context;
 
   const view = await testRender(
     () => (
       <PluginContextProvider value={context}>
-        <BudgetMeterView sessionID={snapshot.sessionID} />
+        <BudgetMeterView
+          sessionID={snapshot.sessionID}
+          overviewMode={() => mode === "overview"}
+        />
       </PluginContextProvider>
     ),
     { width: 48, height: 24 },
@@ -105,8 +116,12 @@ if (argument !== "go" && argument !== "copilot") {
   try {
     await view.flush();
     await view.renderOnce();
-    const expectedTitle = provider === "go" ? "OpenCode Go" : "GitHub Copilot";
-    await view.waitForFrame(frame => frame.includes(expectedTitle));
+    const expectedContent = mode === "go"
+      ? ["OpenCode Go", "Monthly"]
+      : ["OpenCode Go", "OpenCode Zen", "GitHub Copilot", "peak 30% used"];
+    await view.waitForFrame(frame =>
+      expectedContent.every(content => frame.includes(content)),
+    );
 
     const frame = view.captureSpans();
     let output = "\u001b[2J\u001b[H";
